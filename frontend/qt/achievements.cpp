@@ -142,9 +142,11 @@ Achievements::~Achievements() {
 
 void Achievements::setHost(const QString& host) { rc_client_set_host(client_, host.toUtf8().constData()); }
 
-QString Achievements::userAgent() {
-  // RetroAchievements' form: Name/version (OS version) core/version, then rcheevos' own clause.
-  return QString("Nukora/%1 (%2 %3) nes/%1").arg(kVersion, QSysInfo::productType(), QSysInfo::productVersion());
+QString Achievements::userAgent(const QString& system) {
+  // (send() adds rcheevos' own clause.)
+  QString ua = QString("Nukora/%1 (%2 %3)").arg(kVersion, QSysInfo::productType(), QSysInfo::productVersion());
+  if (!system.isEmpty()) ua += QString(" %1/%2").arg(system, kVersion);
+  return ua;
 }
 
 void Achievements::send(const QString& url, const QByteArray& post, const QString& content_type, Done done) {
@@ -155,7 +157,7 @@ void Achievements::send(const QString& url, const QByteArray& post, const QStrin
   QNetworkRequest request{QUrl(url)};
   char clause[64] = {};
   rc_client_get_user_agent_clause(client_, clause, sizeof clause);
-  request.setRawHeader("User-Agent", (userAgent() + " " + QString::fromUtf8(clause)).toUtf8());
+  request.setRawHeader("User-Agent", (userAgent(system_) + " " + QString::fromUtf8(clause)).toUtf8());
   request.setTransferTimeout(30000);
   if (!post.isEmpty()) {
     request.setHeader(QNetworkRequest::ContentTypeHeader,

@@ -98,7 +98,7 @@ Every key and button can be changed in **File > Settings... > Controls**.
 
 | Version | What's in it |
 | --- | --- |
-| **v0.5** (current: v0.5.1) | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads; screenshots at the size shown |
+| **v0.5** (current: v0.5.2) | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads; screenshots at the size shown |
 | v0.6.0 | Game Boy and Game Boy Color |
 | v0.7.0 | A complete visual overhaul of the application; the Super Game Boy and a race mode for speedrunning |
 | v0.8.0 | Game Boy Advance |

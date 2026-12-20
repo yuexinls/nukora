@@ -6,6 +6,8 @@
 
 #include "frontend/qt/metadata.h"
 
+#include "common/version.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
@@ -32,7 +34,7 @@ QUrl join(const QString& base, const QStringList& segments) {
 
 QNetworkRequest request(const QUrl& url) {
   QNetworkRequest r(url);
-  r.setHeader(QNetworkRequest::UserAgentHeader, "Nukora/0.13");
+  r.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Nukora/" NUKORA_VERSION));
   r.setTransferTimeout(30000);
   return r;
 }

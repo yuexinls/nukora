@@ -5,7 +5,7 @@
 # You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The Windows release. Push a tag that matches common/version.h:
-#   git tag v0.5.1-alpha && git push origin v0.5.1-alpha
+#   git tag v0.5.2-alpha && git push origin v0.5.2-alpha
 # and this builds, tests and packages Nukora, then opens a draft release on
 # GitHub with the zip and docs/release-notes/<tag>.md as its text. Look it over
 # and press Publish. "Run workflow" (Actions tab) builds the zip without a

@@ -60,7 +60,9 @@ class Achievements : public QObject {
   ~Achievements() override;
   void setTransport(Transport t) { transport_ = std::move(t); }
   void setHost(const QString& host);  // tests: another server name in the URLs
-  static QString userAgent();
+  // RetroAchievements' form: Name/version (OS version) core/version; the core is
+  // the console of the game being played (left out before any game).
+  static QString userAgent(const QString& system = QString());
 
   bool loggedIn() const;
   QString userName() const;

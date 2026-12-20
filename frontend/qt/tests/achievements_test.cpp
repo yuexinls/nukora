@@ -84,7 +84,9 @@ bool wait_for(F f, int ms = 5000) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
-  CHECK(QRegularExpression(R"(^Nukora/\d+\.\d+\.\d+ \(.+\) nes/\d+\.\d+\.\d+$)").match(Achievements::userAgent()).hasMatch());
+  CHECK(QRegularExpression(R"(^Nukora/\d+\.\d+\.\d+ \(.+\) nes/\d+\.\d+\.\d+$)").match(Achievements::userAgent("nes")).hasMatch());
+  CHECK(QRegularExpression(R"(^Nukora/\d+\.\d+\.\d+ \(.+\) snes/\d+\.\d+\.\d+$)").match(Achievements::userAgent("snes")).hasMatch());
+  CHECK(QRegularExpression(R"(^Nukora/\d+\.\d+\.\d+ \(.+\)$)").match(Achievements::userAgent()).hasMatch());  // no game yet
   if (argc < 2) return test_exit_code("achievements_test");
 
   FakeServer server;
