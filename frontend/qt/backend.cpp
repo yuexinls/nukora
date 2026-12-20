@@ -366,6 +366,26 @@ void Backend::setNoSpriteLimit(bool on) {
   emit noSpriteLimitChanged();
 }
 
+void Backend::setScreenshotsAsShown(bool on) {
+  if (on == screenshots_as_shown_) return;
+  screenshots_as_shown_ = on;
+  update_screenshot_size();
+  emit screenshotsAsShownChanged();
+}
+
+void Backend::setShownPicture(QSize device_pixels, bool smooth) {
+  shown_size_ = device_pixels;
+  shown_smooth_ = smooth;
+  update_screenshot_size();
+}
+
+void Backend::update_screenshot_size() {
+  if (screenshots_as_shown_ && !shown_size_.isEmpty())
+    session_.set_screenshot_size(shown_size_.width(), shown_size_.height(), shown_smooth_);
+  else
+    session_.set_screenshot_size(0, 0, false);
+}
+
 void Backend::setVolume(int percent) {
   const int before = session_.volume();
   session_.set_volume(percent);

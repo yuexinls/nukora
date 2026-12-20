@@ -326,6 +326,7 @@ ApplicationWindow {
         function onSlotChanged() { if (window.settings) window.settings.setValue("states/slot", window.backend.slot) }
         function onVolumeChanged() { if (window.settings) window.settings.setValue("audio/volume", window.backend.volume) }
         function onNoSpriteLimitChanged() { if (window.settings) window.settings.setValue("video/noSpriteLimit", window.backend.noSpriteLimit) }
+        function onScreenshotsAsShownChanged() { if (window.settings) window.settings.setValue("video/screenshotsAsShown", window.backend.screenshotsAsShown) }
         function onBindingsChanged() { if (window.settings) window.settings.setValue("input/bindings", window.backend.bindingsText()) }
     }
     Connections {

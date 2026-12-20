@@ -68,6 +68,9 @@ class Backend : public QObject {
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
   // NES: draw every sprite (no 8-per-line limit, so less flicker). Off by default.
   Q_PROPERTY(bool noSpriteLimit READ noSpriteLimit WRITE setNoSpriteLimit NOTIFY noSpriteLimitChanged)
+  // F12 saves the picture at the size the screen shows it (scaling, TV shape
+  // and smoothing as shown) instead of the console's own size. On by default.
+  Q_PROPERTY(bool screenshotsAsShown READ screenshotsAsShown WRITE setScreenshotsAsShown NOTIFY screenshotsAsShownChanged)
   // Remapping. bindingsRevision changes with every change of the table (for QML bindings).
   Q_PROPERTY(int bindingsRevision READ bindingsRevision NOTIFY bindingsChanged)
   Q_PROPERTY(int captureRole READ captureRole NOTIFY captureChanged)   // -1: not capturing
@@ -123,6 +126,11 @@ class Backend : public QObject {
   void setVolume(int percent);
   bool noSpriteLimit() const { return session_.core_option("sprite_limit", 0) == 1; }
   void setNoSpriteLimit(bool on);
+  bool screenshotsAsShown() const { return screenshots_as_shown_; }
+  void setScreenshotsAsShown(bool on);
+  // The game picture's size on screen in device pixels, and its filtering
+  // (EmulatorView reports both whenever they change), for screenshotsAsShown.
+  void setShownPicture(QSize device_pixels, bool smooth);
   // Optional: play time, snapshots and opened games go to this library.
   void setLibrary(Library* library);
   // Optional: RetroAchievements for the games played. Set before the first game.
@@ -199,6 +207,7 @@ class Backend : public QObject {
   void mutedChanged();
   void volumeChanged();
   void noSpriteLimitChanged();
+  void screenshotsAsShownChanged();
   void fastForwardChanged();
   void slotChanged();
   void fpsChanged();
@@ -226,7 +235,12 @@ class Backend : public QObject {
   void setFastForward(bool on);
   void post(void (Backend::*signal)(const QString&), const std::string& text);
 
+  void update_screenshot_size();
+
   Session session_;
+  bool screenshots_as_shown_ = true;
+  QSize shown_size_;
+  bool shown_smooth_ = false;
   SdlGamepads* pads_;
   InputMapper input_;
   QTimer timer_;

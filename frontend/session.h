@@ -125,6 +125,15 @@ class Session {
   void save_state(int slot);
   void load_state(int slot);
   void screenshot();
+  // Screenshots at this size (the picture as the screen shows it, in device
+  // pixels), resized sharp or `smooth` the way the screen does it, instead of
+  // the console's own size. 0 x 0 (the default) = the console's size, as does
+  // a size smaller than the console's display size. Owner's thread.
+  void set_screenshot_size(int width, int height, bool smooth) {
+    shot_w_ = width;
+    shot_h_ = height;
+    shot_smooth_ = smooth;
+  }
   void flush_saves();  // writes each battery save that changed
   // The game's active cheats (replacing the previous set; cleared by load()).
   // False, with a message, if the console cannot apply some of them.
@@ -207,7 +216,7 @@ class Session {
   void pump_audio();
   void do_save_state(int slot);
   void do_load_state(int slot);
-  void do_screenshot();
+  void do_screenshot(int width, int height, bool smooth);
   void do_flush_saves();
   void apply_ram_cheats();  // on the worker (or the caller's thread unthreaded) after each step
   std::string data_path(const char* kind, const std::string& name) const;
@@ -234,6 +243,8 @@ class Session {
   std::atomic<bool> fast_forward_{false};
   std::atomic<bool> muted_{false};
   std::atomic<int> volume_{100};
+  int shot_w_ = 0, shot_h_ = 0;  // see set_screenshot_size
+  bool shot_smooth_ = false;
   bool audio_open_ = false;
   int audio_rate_ = 0;
   double rate_scale_ = 1.0;

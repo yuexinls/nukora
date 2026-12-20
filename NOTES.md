@@ -29,6 +29,7 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 13. Polish | done: PNG screenshots, settings window (remapping, volume, video), box art + names from libretro, cheats (Game Genie, RAM codes) + mods (IPS/BPS per game), RetroAchievements softcore (rcheevos v12.5.0). User-verified on Windows, with the follow-ups (icon, unlock card, screenshots page, library badges, credits, build speed, display sync, achievement lists kept) |
 | Release v0.4.0-alpha | everything to the end of M13 and its follow-ups: docs/release-notes/v0.4.0-alpha.md |
 | Release v0.5.0-alpha (prepared) | the SNES and its chips (M14-M27), the rename, the speedrun groundwork, the distribution build (version in common/version.h, install/CPack zip, portable mode, release workflow): docs/release-notes/v0.5.0-alpha.md |
+| Release v0.5.1-alpha (prepared): screenshots as shown | done in the sandbox (Linux Qt 6.4 build, qt_shell_test, app_test, image_scale_test): F12 saves the picture at its on-screen size (Settings > Video, on by default; off = the console's size); **not yet run on Windows** |
 | SNES core | planned with the user (M14-M20+): see "SNES plan" below |
 | 14. 65C816 CPU (snes/core/w65816.*) | done; user-verified on Windows (SingleStepTests in ctest) |
 | 15. 5A22 system (snes/core/cpu, ppu, cartridge, snes) | done; user-verified on Windows (all tests pass) |
@@ -63,7 +64,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (256 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (257 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -380,6 +381,16 @@ commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
     <data>/screenshots/, newest first, any system; viewer with Copy (clipboard),
     Show in folder, Delete (only inside the screenshots folder). The window
     shows Library | Screenshots tabs whenever no game runs.
+  - Screenshots as shown (after v0.5.0, for the website's carousel): the
+    EmulatorView reports its picture size in device pixels and its filtering
+    to Backend::setShownPicture; with screenshotsAsShown (setting
+    video/screenshotsAsShown, default on) the backend passes them to
+    Session::set_screenshot_size, and do_screenshot resizes the frame with
+    frontend/image_scale (nearest = the GPU's Nearest sampling, smooth = its
+    Linear, edges clamped). Done in software from the frame, not by grabbing
+    the window, so no overlay (FPS, messages) gets in. A size smaller than the
+    console's display size (a tiny window) keeps the console's size. The SDL
+    program keeps the console's size.
   - Achievements in the library: schema 4 table ra_achievements (each game's
     list as last seen in play: badges, unlocked, unlock time), kept by the
     Backend on every progress change; rows show the 5 newest badges + "+n";
@@ -1065,10 +1076,10 @@ SNES Game Genie, speed.
 ## Roadmap to 1.0 (agreed with the user, 2026-12-17)
 - v0.5.0 SNES: the remaining chips SPC7110, CX4, OBC-1, ST010/ST011 (ST018,
   the ARM one, optional); S-RTC, Satellaview, Sufami Turbo and the rest only
-  if someone asks. The distribution build (HANDOFF.md "For v0.5.0"). The
-  speedrun groundwork (see "Speedrunning"): input recording and bit-exact
-  replay, a determinism test per core (record, replay, compare the state), a
-  frame-count timer. The user starts the website around then.
+  if someone asks. The distribution build. The speedrun groundwork (see
+  "Speedrunning"): input recording and bit-exact replay, a determinism test
+  per core (record, replay, compare the state), a frame-count timer. The
+  user starts the website around then.
 - v0.6.0 Game Boy and Game Boy Color (test suites: blargg, mooneye,
   SameSuite, dmg-acid2/cgb-acid2; boot ROMs optional).
 - v0.7.0 the visual overhaul (the user's sketch, to be described), the Super

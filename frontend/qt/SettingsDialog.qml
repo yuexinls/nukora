@@ -69,6 +69,15 @@ Dialog {
                     checked: dialog.backend.noSpriteLimit
                     onToggled: dialog.backend.noSpriteLimit = checked
                 }
+                CheckBox {
+                    objectName: "screenshotsAsShown"
+                    text: qsTr("Screenshots at the size shown on screen")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("F12 saves the picture as you see it (in fullscreen, as big as the screen shows it), with the same scaling and smoothing. Off: the console's own size (256 x 240 for the NES).")
+                    checked: dialog.backend.screenshotsAsShown
+                    onToggled: dialog.backend.screenshotsAsShown = checked
+                }
                 Item { Layout.fillHeight: true }
             }
 

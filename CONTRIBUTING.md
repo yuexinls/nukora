@@ -65,7 +65,7 @@ On GitHub, `.github/workflows/release.yml` does the same when a tag is pushed:
 
 1. Set the version in `common/version.h` and write
    `docs/release-notes/v<version>.md`.
-2. `git tag v0.5.0-alpha` and `git push origin v0.5.0-alpha` (the tag must match
+2. `git tag v0.5.1-alpha` and `git push origin v0.5.1-alpha` (the tag must match
    the version, or the workflow stops).
 3. The workflow builds with Qt 6.12.1, runs the tests, packages the zip and
    opens a draft release with it. Check it then press *Publish*.

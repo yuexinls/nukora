@@ -17,6 +17,7 @@
 
 #include "common/patch.h"
 #include "common/state_file.h"
+#include "frontend/image_scale.h"
 #include "frontend/png.h"
 #include "frontend/frame_pacer.h"
 #include "frontend/paths.h"
@@ -783,7 +784,7 @@ void Session::load_state(int slot) {
 
 void Session::screenshot() {
   if (!has_game()) return message("No game loaded");
-  on_core([this](Console&) { do_screenshot(); });
+  on_core([this, w = shot_w_, h = shot_h_, smooth = shot_smooth_](Console&) { do_screenshot(w, h, smooth); });
 }
 
 void Session::do_save_state(int slot) {
@@ -810,13 +811,23 @@ void Session::do_load_state(int slot) {
   message("State loaded (slot " + n + ")");
 }
 
-void Session::do_screenshot() {
+void Session::do_screenshot(int width, int height, bool smooth) {
   const VideoFrame v = console_->video();
   if (!v.pixels) return message("Could not save screenshot");
   std::vector<u32> packed;  // write_png wants rows back to back
   for (int y = 0; y < v.height; ++y) {
     const u32* row = v.pixels + static_cast<size_t>(y) * static_cast<size_t>(v.pitch > 0 ? v.pitch : v.width);
     packed.insert(packed.end(), row, row + v.width);
+  }
+  int out_w = v.width, out_h = v.height;
+  const int display_w = v.display_width > 0 ? v.display_width : v.width;
+  const int display_h = v.display_height > 0 ? v.display_height : v.height;
+  constexpr int kMaxSide = 16384;  // (PNG allows more; nothing shows more)
+  if (width >= display_w && height >= display_h && width <= kMaxSide && height <= kMaxSide &&
+      (width != v.width || height != v.height)) {
+    packed = scale_image(packed.data(), v.width, v.height, width, height, smooth);
+    out_w = width;
+    out_h = height;
   }
   for (int n = 1; n < 10000; ++n) {
     char name[32];
@@ -825,7 +836,7 @@ void Session::do_screenshot() {
     std::error_code ec;
     if (fs::exists(utf8_path(path), ec)) continue;
     fs::create_directories(utf8_path(path).parent_path(), ec);
-    message(write_png(path, packed.data(), v.width, v.height) ? "Saved " + file_name(path)
+    message(write_png(path, packed.data(), out_w, out_h) ? "Saved " + file_name(path)
                                                                : "Could not save screenshot");
     return;
   }

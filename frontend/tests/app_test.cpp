@@ -248,6 +248,23 @@ int main(int, char**) {
     r.platform.tap(Key::F12);
     r.app.step();
     CHECK(fs::exists(fs::path(env.data()) / "counter_002.png"));  // never overwrites
+
+    // At the size shown on screen (the Qt shell's default): 4x here.
+    auto ihdr_size = [](const fs::path& file) {
+      std::ifstream in(file, std::ios::binary);
+      unsigned char h[24] = {};
+      in.read(reinterpret_cast<char*>(h), 24);
+      auto be = [&](int i) { return (h[i] << 24) | (h[i + 1] << 16) | (h[i + 2] << 8) | h[i + 3]; };
+      return std::pair<int, int>(be(16), be(20));
+    };
+    r.app.session().set_screenshot_size(1024, 960, false);
+    r.platform.tap(Key::F12);
+    r.app.step();
+    CHECK((ihdr_size(fs::path(env.data()) / "counter_003.png") == std::pair<int, int>(1024, 960)));
+    r.app.session().set_screenshot_size(100, 90, false);  // smaller than the console's picture: its own size
+    r.platform.tap(Key::F12);
+    r.app.step();
+    CHECK((ihdr_size(fs::path(env.data()) / "counter_004.png") == std::pair<int, int>(256, 240)));
   }
 
   // --- loading games: by drop, and failures that leave the running game alone ---

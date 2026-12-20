@@ -45,6 +45,7 @@ void EmulatorView::setBackend(Backend* backend) {
     connect(backend_, &Backend::renderWanted, this, [this] { update(); });
     connect(backend_, &Backend::gameChanged, this, &EmulatorView::relayout);  // another system's pixel shape
     if (window()) backend_->attachWindow(window());
+    report_shown_size();
   }
   emit backendChanged();
   update();
@@ -68,6 +69,7 @@ void EmulatorView::setSmoothPixels(bool on) {
   if (on == smooth_) return;
   smooth_ = on;
   emit smoothPixelsChanged();
+  report_shown_size();
   update();
 }
 
@@ -90,7 +92,15 @@ void EmulatorView::relayout() {
     picture_rect_ = r;
     emit pictureRectChanged();
   }
+  report_shown_size();
   update();
+}
+
+void EmulatorView::report_shown_size() {
+  if (!backend_) return;
+  const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+  const QSize shown(qRound(picture_rect_.width() * dpr), qRound(picture_rect_.height() * dpr));
+  backend_->setShownPicture(shown, smooth_);
 }
 
 void EmulatorView::itemChange(ItemChange change, const ItemChangeData& data) {

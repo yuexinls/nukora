@@ -60,6 +60,7 @@ class EmulatorView : public QQuickItem {
  private:
   void onFrame();
   void relayout();
+  void report_shown_size();  // to the backend, for screenshots as shown
 
   QPointer<Backend> backend_;
   bool integer_scale_ = true;

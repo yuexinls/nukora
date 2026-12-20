@@ -241,21 +241,46 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   CHECK(backend.slot() == 3);
   CHECK(settings.intValue("states/slot", 0) == 3);  // remembered
 
-  // F12: a PNG screenshot that Qt reads back as the very frame.
+  // F12: a PNG screenshot that Qt reads back as the very frame: by default at
+  // the size the view shows it (whole pixels here, so blocks of one colour)...
   backend.setPaused(true);
   QTest::qWait(50);
   const FrameCopy shot_frame = backend.frame();
+  CHECK(backend.screenshotsAsShown());
+  const qreal shot_dpr = window->effectiveDevicePixelRatio();
+  const QSize shown(qRound(view->property("pictureRect").toRectF().width() * shot_dpr),
+                    qRound(view->property("pictureRect").toRectF().height() * shot_dpr));
+  CHECK(shown.width() >= 256 && shown.width() % 256 == 0 && shown.height() == shown.width() / 256 * 240);
   QTest::keyClick(window, Qt::Key_F12);
   const QString shot_path = data + "/screenshots/nes/Nestest (World)_001.png";
   CHECK(wait_for([&] { return QFile::exists(shot_path); }));
   QTest::qWait(50);
   const QImage shot(shot_path);
-  CHECK(shot.width() == 256 && shot.height() == 240);
-  bool same = !shot.isNull();
+  CHECK(shot.size() == shown);
+  const int k = shown.width() / 256;
+  bool same = !shot.isNull() && k > 0;
+  for (int y = 0; same && y < shot.height(); ++y)
+    for (int x = 0; same && x < shot.width(); ++x)
+      same = (shot.pixel(x, y) & 0xffffff) ==
+             (shot_frame.pixels[static_cast<size_t>(y / k) * 256 + static_cast<size_t>(x / k)] & 0xffffff);
+  CHECK(same);
+  // ...or the console's own size, remembered.
+  backend.setScreenshotsAsShown(false);
+  CHECK(!settings.boolValue("video/screenshotsAsShown", true));
+  QTest::keyClick(window, Qt::Key_F12);
+  const QString shot2_path = data + "/screenshots/nes/Nestest (World)_002.png";
+  CHECK(wait_for([&] { return QFile::exists(shot2_path); }));
+  QTest::qWait(50);
+  const QImage shot2(shot2_path);
+  CHECK(shot2.width() == 256 && shot2.height() == 240);
+  same = !shot2.isNull();
   for (int y = 0; same && y < 240; ++y)
     for (int x = 0; same && x < 256; ++x)
-      same = (shot.pixel(x, y) & 0xffffff) == (shot_frame.pixels[static_cast<size_t>(y) * 256 + static_cast<size_t>(x)] & 0xffffff);
+      same = (shot2.pixel(x, y) & 0xffffff) == (shot_frame.pixels[static_cast<size_t>(y) * 256 + static_cast<size_t>(x)] & 0xffffff);
   CHECK(same);
+  CHECK(QFile::remove(shot2_path));  // (the screenshots page below expects one shot)
+  backend.setScreenshotsAsShown(true);
+  CHECK(settings.boolValue("video/screenshotsAsShown", false));
   backend.setPaused(false);
 
   // TV shape: 8:7 pixels, remembered.
