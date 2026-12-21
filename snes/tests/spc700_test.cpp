@@ -22,7 +22,7 @@
 
 #include "common/tests/test_util.h"
 #include "snes/core/spc700.h"
-#include "snes/tests/sst_json.h"
+#include "common/tests/sst_json.h"
 
 using emu::u16;
 using emu::u8;

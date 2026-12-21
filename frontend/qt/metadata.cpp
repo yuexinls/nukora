@@ -98,6 +98,8 @@ void Metadata::setEnabled(bool on) {
 QString Metadata::libretroSystem(const QString& system_id) {
   if (system_id == "nes") return QStringLiteral("Nintendo - Nintendo Entertainment System");
   if (system_id == "snes") return QStringLiteral("Nintendo - Super Nintendo Entertainment System");
+  if (system_id == "gb") return QStringLiteral("Nintendo - Game Boy");
+  if (system_id == "gbc") return QStringLiteral("Nintendo - Game Boy Color");
   return {};  // (the test console has none)
 }
 
@@ -212,16 +214,28 @@ void Metadata::refresh() {
   if (!enabled_ || !library_) return;
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
   for (const LibraryGame& g : library_->games()) {
-    const QString system = libretroSystem(g.system);
-    if (system.isEmpty()) continue;
-    if (!names_.contains(g.system)) {
-      loadDatabase(g.system);  // then look again
-      if (!names_.contains(g.system)) continue;
+    QString filed = g.system;  // whose database and box art the game is under
+    if (libretroSystem(filed).isEmpty()) continue;
+    if (!names_.contains(filed)) {
+      loadDatabase(filed);  // then look again
+      if (!names_.contains(filed)) continue;
     }
-    const QString official = names_[g.system].value(g.hash);
+    // No-Intro files some games with Color support under Game Boy (Pokemon Yellow).
+    if (filed == "gbc" && !names_[filed].contains(g.hash)) {
+      if (!names_.contains("gb")) {
+        loadDatabase("gb");
+        if (!names_.contains("gb")) continue;
+      }
+      const bool by_contents = names_["gb"].contains(g.hash);
+      const QString base = QFileInfo(g.path).completeBaseName();
+      if (by_contents || (guessName(all_names_.value(filed), base).isEmpty() && !guessName(all_names_.value("gb"), base).isEmpty()))
+        filed = "gb";
+    }
+    const QString system = libretroSystem(filed);
+    const QString official = names_[filed].value(g.hash);
     if (!official.isEmpty() && g.db_name != official) library_->setDbName(g.hash, official);
     // Not in the database by contents: box art by the closest name to the file's.
-    const QString guessed = official.isEmpty() ? guessName(all_names_.value(g.system), QFileInfo(g.path).completeBaseName()) : QString();
+    const QString guessed = official.isEmpty() ? guessName(all_names_.value(filed), QFileInfo(g.path).completeBaseName()) : QString();
     if (queued_.contains(g.hash)) continue;
     if (g.boxart_state == 1 && QFileInfo::exists(g.boxart)) continue;
     if (g.boxart_state == 2 && now - g.boxart_time < kRetryDays * kDayMs) continue;

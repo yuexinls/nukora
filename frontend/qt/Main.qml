@@ -326,6 +326,12 @@ ApplicationWindow {
         function onSlotChanged() { if (window.settings) window.settings.setValue("states/slot", window.backend.slot) }
         function onVolumeChanged() { if (window.settings) window.settings.setValue("audio/volume", window.backend.volume) }
         function onNoSpriteLimitChanged() { if (window.settings) window.settings.setValue("video/noSpriteLimit", window.backend.noSpriteLimit) }
+        function onGbPaletteChanged() { if (window.settings) window.settings.setValue("gb/palette", window.backend.gbPalette) }
+        function onGbGhostingChanged() { if (window.settings) window.settings.setValue("gb/ghosting", window.backend.gbGhosting) }
+        function onGbBootRomChanged() { if (window.settings) window.settings.setValue("gb/bootRom", window.backend.gbBootRom) }
+        function onGbColorCorrectionChanged() { if (window.settings) window.settings.setValue("gb/colorCorrection", window.backend.gbColorCorrection) }
+        function onGbHardwareClicksChanged() { if (window.settings) window.settings.setValue("gb/hardwareClicks", window.backend.gbHardwareClicks) }
+        function onGbColorizeChanged() { if (window.settings) window.settings.setValue("gb/colorize", window.backend.gbColorize) }
         function onScreenshotsAsShownChanged() { if (window.settings) window.settings.setValue("video/screenshotsAsShown", window.backend.screenshotsAsShown) }
         function onBindingsChanged() { if (window.settings) window.settings.setValue("input/bindings", window.backend.bindingsText()) }
     }

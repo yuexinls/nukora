@@ -187,6 +187,22 @@ int main(int, char**) {
     FrameCopy f;
     CHECK(t.take_frame(f) && f.serial == 15);
   }
+  {  // display sync with ticks slower than the console (Windows' snipping tool:
+     // ~50 a second): the clock fills in, so the game keeps its own speed
+    TestConsole c;
+    load(c);
+    EmulationThread t(c);
+    t.set_display_sync(true);
+    t.start(20'000'000);  // 50 steps a second
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+    while (std::chrono::steady_clock::now() < end) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));  // ticks at ~33 a second
+      t.tick();
+    }
+    t.stop();
+    CHECK(t.steps() >= 44 && t.steps() <= 56);
+    if (t.steps() < 44 || t.steps() > 56) std::fprintf(stderr, "  steps in 1 s with slow ticks: %llu\n", (unsigned long long)t.steps());
+  }
   {  // the per-frame hook sees every frame, fast-forward included
     TestConsole c;
     load(c);

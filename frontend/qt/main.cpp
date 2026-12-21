@@ -106,6 +106,13 @@ int main(int argc, char** argv) {
   backend.setSlot(settings.intValue("states/slot", 1));  // (before QML: no "Slot N" message)
   backend.setVolume(settings.intValue("audio/volume", 100));
   if (settings.boolValue("video/noSpriteLimit", false)) backend.setNoSpriteLimit(true);  // (else --set may have chosen)
+  backend.setGbPalette(settings.intValue("gb/palette", 0));
+  if (const int mode = settings.intValue("gb/ghosting", settings.boolValue("gb/ghosting", false) ? 1 : 0))
+    backend.setGbGhosting(mode);  // (before v0.6.0 was out it was true or false)
+  if (settings.boolValue("gb/bootRom", false)) backend.setGbBootRom(true);
+  if (!settings.boolValue("gb/colorCorrection", true)) backend.setGbColorCorrection(false);
+  if (settings.boolValue("gb/colorize", false)) backend.setGbColorize(true);
+  if (settings.boolValue("gb/hardwareClicks", false)) backend.setGbHardwareClicks(true);
   backend.setScreenshotsAsShown(settings.boolValue("video/screenshotsAsShown", true));
   const QString bindings = settings.value("input/bindings").toString();
   if (!bindings.isEmpty()) backend.setBindingsText(bindings);

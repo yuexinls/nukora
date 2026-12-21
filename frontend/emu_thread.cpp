@@ -14,6 +14,9 @@
 // winmm: without this, Windows rounds every wait up to its 15.6 ms timer tick.
 extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
 extern "C" __declspec(dllimport) unsigned __stdcall timeEndPeriod(unsigned);
+// kernel32 (declared by hand: older SDKs lack the timer flag).
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentProcess();
+extern "C" __declspec(dllimport) int __stdcall SetProcessInformation(void*, int, void*, unsigned long);
 #endif
 
 namespace emu::frontend {
@@ -23,6 +26,23 @@ u64 now_ns() {
   return static_cast<u64>(
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
+
+#ifdef _WIN32
+// Windows 11 may drop timeBeginPeriod's 1 ms waits, and slow the program down,
+// while its window is fully covered (the snipping tool's overlay covers the
+// screen) or minimized. A running game wants neither: opt out of both. One
+// call each: Windows 10 does not know the timer flag and refuses it.
+void refuse_power_throttling() {
+  struct State {
+    unsigned long version, control_mask, state_mask;
+  };
+  constexpr int kProcessPowerThrottling = 4;
+  for (const unsigned long flag : {0x1ul /* execution speed */, 0x4ul /* ignore timer resolution */}) {
+    State off{1, flag, 0};
+    SetProcessInformation(GetCurrentProcess(), kProcessPowerThrottling, &off, sizeof off);
+  }
+}
+#endif
 }  // namespace
 
 EmulationThread::EmulationThread(Console& console, AfterStep after_step)
@@ -138,21 +158,28 @@ void EmulationThread::stop() {
 
 void EmulationThread::loop(u64 period_ns) {
 #ifdef _WIN32
+  refuse_power_throttling();
   timeBeginPeriod(1);
   struct End {
     ~End() { timeEndPeriod(1); }
   } end;
 #endif
   FramePacer pacer(period_ns);
-  bool fallback = false;  // display sync on, but the ticks stopped: keeping time ourselves
+  SyncClock sync_clock(period_ns, now_ns());
   for (;;) {
     step();
-    // Wait for the next tick (display sync) or the rest of the frame period,
-    // but wake at once for a call() (it runs between frames, so it never
-    // waits a whole frame) or stop().
+    // Wait for the next tick (display sync; SyncClock steps in when the ticks
+    // stop or slow down) or the rest of the frame period, but wake at once for
+    // a call() (it runs between frames, so it never waits a whole frame) or
+    // stop().
     const u64 now = now_ns();
-    const bool sync = display_sync_ && !fallback;
-    const u64 deadline = now + (sync ? period_ns * 3 / 2 : pacer.next_wait(now));
+    u64 deadline;
+    if (display_sync_) {
+      deadline = sync_clock.deadline(now);
+    } else {
+      deadline = now + pacer.next_wait(now);
+      sync_clock.restart(now);  // (ready if sync turns on)
+    }
     std::unique_lock<std::mutex> lock(work_mutex_);
     for (;;) {
       if (quit_) return;
@@ -164,18 +191,13 @@ void EmulationThread::loop(u64 period_ns) {
       }
       if (display_sync_ && pending_ticks_ > 0) {
         --pending_ticks_;
-        fallback = false;
-        pacer.reset();  // the clock restarts from here if the ticks stop
+        pacer.reset();  // (the clock restarts from here if sync is turned off)
         break;
       }
       const u64 t = now_ns();
-      if (t >= deadline) {
-        if (sync) fallback = true;
-        break;
-      }
+      if (t >= deadline) break;
       work_cv_.wait_for(lock, std::chrono::nanoseconds(deadline - t));
     }
-    if (!display_sync_) fallback = false;
   }
 }
 

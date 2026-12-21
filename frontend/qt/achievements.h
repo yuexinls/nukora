@@ -50,6 +50,13 @@ class Achievements : public QObject {
   Q_PROPERTY(int totalCount READ totalCount NOTIFY progressChanged)
 
  public:
+  // A piece of memory where RetroAchievements' own address map for the console has it.
+  struct Region {
+    u32 address = 0, size = 0;
+    u8* data = nullptr;
+  };
+  static std::vector<Region> memoryMap(const QString& system_id, const std::vector<MemoryRegion>& memory);
+
   static constexpr const char* kVersion = kNukoraVersion;  // (common/version.h)
   // The network, replaceable for tests: send `post` (empty: GET) to `url`,
   // then call `done` on the GUI thread with the HTTP status (-2: no answer) and body.
@@ -106,10 +113,6 @@ class Achievements : public QObject {
   void unlocked(const QString& title, const QString& description, int points, const QString& badge);
 
  private:
-  struct Region {
-    u32 address = 0, size = 0;
-    u8* data = nullptr;
-  };
   friend struct AchievementsGlue;  // rcheevos' callbacks (achievements.cpp)
   void send(const QString& url, const QByteArray& post, const QString& content_type, Done done);
   void setBusy(bool b);
@@ -129,13 +132,14 @@ class Achievements : public QObject {
   bool has_game_ = false;                // a game was handed to rc_client (GUI thread)
   std::atomic<bool> regions_dirty_{true};
   std::vector<Region> regions_;
+  QString map_logged_;
   // The console's memory as last seen (pointer, size per region): checked every
   // frame, because a reload (a recording or replay starting from power-on, a
   // restart) builds a new console behind the same Console object, and memory
   // read through stale pointers is freed memory (garbage: false unlocks).
   std::vector<std::pair<const void*, size_t>> seen_;
   std::atomic<bool> nes_mirrors_{false};
-  std::atomic<bool> snes_map_{false};  // RetroAchievements' SNES address map (doFrame)
+  std::atomic<const char*> map_system_{""};  // whose address map (a literal: read on the emulation thread)
 };
 
 }  // namespace emu::frontend

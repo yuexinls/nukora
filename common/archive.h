@@ -30,6 +30,11 @@ class Archive {
   // False once a load ran out of data or hit an invalid size.
   bool ok() const { return ok_; }
   size_t remaining() const { return buf_.size() - pos_; }
+  // For a core's own checks: a loaded value the machine could never hold (a
+  // damaged file). The load fails, and the console puts its old state back.
+  void require(bool valid) {
+    if (loading() && !valid) ok_ = false;
+  }
 
   void bytes(void* data, size_t n) {
     if (n == 0) return;  // (an empty vector's data() may be null: memcpy must not see it)
@@ -58,7 +63,13 @@ class Archive {
   template <class T>
     requires std::is_trivially_copyable_v<T>
   void io(T& value) {
-    bytes(&value, sizeof(T));
+    if constexpr (std::is_same_v<T, bool>) {  // (a bool holding 19 is undefined behaviour)
+      u8 b = value ? 1 : 0;
+      bytes(&b, 1);
+      value = b != 0;
+    } else {
+      bytes(&value, sizeof(T));
+    }
   }
 
   // Length-prefixed byte vector.

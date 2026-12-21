@@ -68,6 +68,19 @@ class Backend : public QObject {
   Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
   // NES: draw every sprite (no 8-per-line limit, so less flicker). Off by default.
   Q_PROPERTY(bool noSpriteLimit READ noSpriteLimit WRITE setNoSpriteLimit NOTIFY noSpriteLimitChanged)
+  // Game Boy: the palette (0 green, 1 grey, 2 Pocket), LCD ghosting
+  // (0 off, 1 simple, 2 realistic), and
+  // running dmg_boot.bin / cgb_boot.bin from the firmware folder (takes
+  // effect at the next game; gbBootRomFound(name) says whether the file is
+  // there). Game Boy Color: colour correction (on by default) and colourising
+  // original games through cgb_boot.bin (off by default; next game).
+  Q_PROPERTY(int gbPalette READ gbPalette WRITE setGbPalette NOTIFY gbPaletteChanged)
+  Q_PROPERTY(int gbGhosting READ gbGhosting WRITE setGbGhosting NOTIFY gbGhostingChanged)
+  Q_PROPERTY(bool gbBootRom READ gbBootRom WRITE setGbBootRom NOTIFY gbBootRomChanged)
+  Q_PROPERTY(bool gbColorCorrection READ gbColorCorrection WRITE setGbColorCorrection NOTIFY gbColorCorrectionChanged)
+  Q_PROPERTY(bool gbColorize READ gbColorize WRITE setGbColorize NOTIFY gbColorizeChanged)
+  // Game Boy sound: clean (default) or with the hardware's clicks.
+  Q_PROPERTY(bool gbHardwareClicks READ gbHardwareClicks WRITE setGbHardwareClicks NOTIFY gbHardwareClicksChanged)
   // F12 saves the picture at the size the screen shows it (scaling, TV shape
   // and smoothing as shown) instead of the console's own size. On by default.
   Q_PROPERTY(bool screenshotsAsShown READ screenshotsAsShown WRITE setScreenshotsAsShown NOTIFY screenshotsAsShownChanged)
@@ -126,6 +139,19 @@ class Backend : public QObject {
   void setVolume(int percent);
   bool noSpriteLimit() const { return session_.core_option("sprite_limit", 0) == 1; }
   void setNoSpriteLimit(bool on);
+  int gbPalette() const { return session_.core_option("palette", 0); }
+  void setGbPalette(int choice);
+  int gbGhosting() const { return session_.core_option("lcd_ghosting", 0); }
+  void setGbGhosting(int mode);
+  bool gbBootRom() const { return session_.core_option("boot_rom", 0) == 1; }
+  void setGbBootRom(bool on);
+  Q_INVOKABLE bool gbBootRomFound(const QString& name = QStringLiteral("dmg_boot.bin")) const;
+  bool gbColorCorrection() const { return session_.core_option("color_correction", 1) == 1; }
+  void setGbColorCorrection(bool on);
+  bool gbColorize() const { return session_.core_option("colorize", 0) == 1; }
+  void setGbColorize(bool on);
+  bool gbHardwareClicks() const { return session_.core_option("sound", 0) == 1; }
+  void setGbHardwareClicks(bool on);
   bool screenshotsAsShown() const { return screenshots_as_shown_; }
   void setScreenshotsAsShown(bool on);
   // The game picture's size on screen in device pixels, and its filtering
@@ -207,6 +233,12 @@ class Backend : public QObject {
   void mutedChanged();
   void volumeChanged();
   void noSpriteLimitChanged();
+  void gbPaletteChanged();
+  void gbGhostingChanged();
+  void gbBootRomChanged();
+  void gbColorCorrectionChanged();
+  void gbColorizeChanged();
+  void gbHardwareClicksChanged();
   void screenshotsAsShownChanged();
   void fastForwardChanged();
   void slotChanged();

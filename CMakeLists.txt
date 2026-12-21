@@ -65,6 +65,12 @@ add_library(nes_core STATIC ${NES_CORE_SOURCES})
 target_include_directories(nes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nes_core PUBLIC emu_common emu_warnings)
 
+# ---- Game Boy / Game Boy Color core (M28: the SM83) ----
+file(GLOB GB_CORE_SOURCES CONFIGURE_DEPENDS gb/core/*.cpp)
+add_library(gb_core STATIC ${GB_CORE_SOURCES})
+target_include_directories(gb_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(gb_core PUBLIC emu_common emu_warnings)
+
 # ---- SNES core (M14: the 65C816; M15: the 5A22 system, PPU registers, cartridge) ----
 file(GLOB SNES_CORE_SOURCES CONFIGURE_DEPENDS snes/core/*.cpp)
 add_library(snes_core STATIC ${SNES_CORE_SOURCES})
@@ -80,7 +86,7 @@ target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/image_scale.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp frontend/movie.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(frontend_lib PUBLIC nes_core snes_core test_core emu_common emu_warnings Threads::Threads)
+target_link_libraries(frontend_lib PUBLIC nes_core snes_core gb_core test_core emu_common emu_warnings Threads::Threads)
 if(WIN32)
   target_link_libraries(frontend_lib PUBLIC winmm)  # timeBeginPeriod: 1 ms waits in the emulation thread
 endif()
@@ -239,6 +245,133 @@ else()
   message(STATUS "Holy Mapperel ROMs not found in ${NUKORA_HOLYMAPPEREL_DIR}: skipping holymapperel_* tests")
 endif()
 
+# ---- Game Boy: the SM83 ----
+# SingleStepTests' sm83 suite (192 MB; not in this repository):
+#   git clone --depth 1 https://github.com/SingleStepTests/sm83 gb/tests/data/sm83
+add_executable(sm83_test gb/tests/sm83_test.cpp)
+target_link_libraries(sm83_test PRIVATE gb_core)
+set(NUKORA_SM83_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/data/sm83/v1 CACHE PATH
+    "Folder with SingleStepTests' sm83 v1/*.json files")
+if(EXISTS ${NUKORA_SM83_TESTS_DIR}/00.json)
+  add_test(NAME sm83_singlestep COMMAND sm83_test ${NUKORA_SM83_TESTS_DIR})
+  set_tests_properties(sm83_singlestep PROPERTIES TIMEOUT 600)
+else()
+  message(STATUS "SM83 SingleStepTests not found in ${NUKORA_SM83_TESTS_DIR}: skipping sm83_singlestep")
+endif()
+
+add_executable(gb_console_test gb/tests/gb_console_test.cpp)
+target_link_libraries(gb_console_test PRIVATE gb_core frontend_lib)
+add_test(NAME gb_console_test COMMAND gb_console_test)
+add_executable(gb_fuzz_test gb/tests/gb_fuzz_test.cpp)
+target_link_libraries(gb_fuzz_test PRIVATE gb_core)
+add_test(NAME gb_fuzz_test COMMAND gb_fuzz_test 200)
+# Not a test: plays a ROM into a WAV file.
+add_executable(gb_play gb/tests/gb_play.cpp)
+target_link_libraries(gb_play PRIVATE gb_core)
+add_executable(gb_system_test gb/tests/gb_system_test.cpp)
+target_link_libraries(gb_system_test PRIVATE gb_core)
+add_test(NAME gb_system_test COMMAND gb_system_test)
+
+# ---- Game Boy: test ROMs (c-sp/game-boy-test-roms release zip, unzipped; not in this repository) ----
+add_executable(gb_test_runner gb/tests/gb_test_runner.cpp)
+target_link_libraries(gb_test_runner PRIVATE gb_core frontend_lib)
+set(NUKORA_GB_TEST_ROMS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/roms/game-boy-test-roms CACHE PATH
+    "Folder with the unzipped c-sp/game-boy-test-roms release")
+if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
+  set(blargg ${NUKORA_GB_TEST_ROMS_DIR}/blargg)
+  add_test(NAME gb_blargg_cpu_instrs COMMAND gb_test_runner ${blargg}/cpu_instrs/cpu_instrs.gb --seconds 60 --quiet)
+  add_test(NAME gb_blargg_instr_timing COMMAND gb_test_runner ${blargg}/instr_timing/instr_timing.gb --seconds 5 --quiet)
+  set_tests_properties(gb_blargg_cpu_instrs PROPERTIES TIMEOUT 300)
+  add_test(NAME gb_blargg_mem_timing COMMAND gb_test_runner ${blargg}/mem_timing/mem_timing.gb --seconds 10 --quiet)
+  add_test(NAME gb_blargg_mem_timing_2 COMMAND gb_test_runner ${blargg}/mem_timing-2/mem_timing.gb --seconds 10 --quiet)
+  # mooneye: every acceptance test and the MBC tests, but the boot tests for other
+  # models (Nukora is a DMG-CPU A/B/C: -dmg0, -mgb, -sgb, -S fail as expected) and
+  # the 2 PPU timing tests that do not pass yet (NOTES.md "Game Boy: the PPU (M30)").
+  set(mooneye ${NUKORA_GB_TEST_ROMS_DIR}/mooneye-test-suite)
+  file(GLOB_RECURSE NUKORA_GB_MOONEYE_ROMS CONFIGURE_DEPENDS
+       ${mooneye}/acceptance/*.gb ${mooneye}/emulator-only/*.gb)
+  foreach(rom ${NUKORA_GB_MOONEYE_ROMS})
+    file(RELATIVE_PATH rel ${mooneye} ${rom})
+    if(rel MATCHES "-(dmg0|mgb|sgb|sgb2|S)\\.gb$" OR
+       rel MATCHES "ppu/(hblank_ly_scx_timing-GS|intr_2_mode0_timing_sprites)\\.gb$")
+      continue()
+    endif()
+    string(REGEX REPLACE "^(acceptance|emulator-only)/" "" name ${rel})
+    string(REGEX REPLACE "\\.gb$" "" name ${name})
+    string(REPLACE "/" "_" name ${name})
+    add_test(NAME gb_mooneye_${name} COMMAND gb_test_runner ${rom} --seconds 10 --quiet)
+  endforeach()
+  # blargg's dmg_sound (M31): each sub-test reports in cartridge RAM; the whole set by the screen.
+  file(GLOB NUKORA_GB_DMG_SOUND CONFIGURE_DEPENDS ${blargg}/dmg_sound/rom_singles/*.gb)
+  foreach(rom ${NUKORA_GB_DMG_SOUND})
+    get_filename_component(name ${rom} NAME_WE)
+    string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${name})
+    add_test(NAME gb_blargg_dmg_sound_${name} COMMAND gb_test_runner ${rom} --seconds 25 --quiet)
+  endforeach()
+  add_test(NAME gb_blargg_dmg_sound COMMAND gb_test_runner ${blargg}/dmg_sound/dmg_sound.gb
+           --expect ${blargg}/dmg_sound/dmg_sound-dmg.png --seconds 36)
+  # Checked by the screen against the zip's reference screenshots.
+  set(roms ${NUKORA_GB_TEST_ROMS_DIR})
+  add_test(NAME gb_dmg_acid2 COMMAND gb_test_runner ${roms}/dmg-acid2/dmg-acid2.gb
+           --expect ${roms}/dmg-acid2/dmg-acid2-dmg.png --seconds 5)
+  add_test(NAME gb_blargg_halt_bug COMMAND gb_test_runner ${blargg}/halt_bug.gb
+           --expect ${blargg}/halt_bug-dmg-cgb.png --seconds 3)
+  add_test(NAME gb_mbc3_tester COMMAND gb_test_runner ${roms}/mbc3-tester/mbc3-tester.gb
+           --expect ${roms}/mbc3-tester/mbc3-tester-dmg.png --seconds 1)
+  add_test(NAME gb_rtc3test_basic COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model dmg --keys a
+           --expect ${roms}/rtc3test/rtc3test-basic-tests-dmg.png --seconds 15)
+  add_test(NAME gb_rtc3test_range COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model dmg --keys down,a
+           --expect ${roms}/rtc3test/rtc3test-range-tests-dmg.png --seconds 10)
+  add_test(NAME gb_rtc3test_sub_second COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model dmg --keys down,down,a
+           --expect ${roms}/rtc3test/rtc3test-sub-second-writes-dmg.png --seconds 28)
+  add_test(NAME gb_rtc3test_basic_cgb COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model cgb --keys a
+           --expect ${roms}/rtc3test/rtc3test-basic-tests-cgb.png --seconds 15)
+  # The Game Boy Color (M32): the same CPU tests on the Color, its PPU, sound and registers.
+  add_test(NAME gb_cgb_blargg_cpu_instrs COMMAND gb_test_runner ${blargg}/cpu_instrs/cpu_instrs.gb --model cgb --quiet)
+  add_test(NAME gb_cgb_blargg_instr_timing COMMAND gb_test_runner ${blargg}/instr_timing/instr_timing.gb --model cgb --quiet)
+  add_test(NAME gb_cgb_blargg_interrupt_time COMMAND gb_test_runner ${blargg}/interrupt_time/interrupt_time.gb
+           --model cgb --expect ${blargg}/interrupt_time/interrupt_time-cgb.png --seconds 3)
+  add_test(NAME gb_cgb_blargg_halt_bug COMMAND gb_test_runner ${blargg}/halt_bug.gb --model cgb
+           --expect ${blargg}/halt_bug-dmg-cgb.png --seconds 3)
+  add_test(NAME gb_cgb_blargg_cgb_sound COMMAND gb_test_runner ${blargg}/cgb_sound/cgb_sound.gb --model cgb
+           --expect ${blargg}/cgb_sound/cgb_sound-cgb.png --seconds 37)
+  add_test(NAME gb_cgb_acid2 COMMAND gb_test_runner ${roms}/cgb-acid2/cgb-acid2.gbc
+           --expect ${roms}/cgb-acid2/cgb-acid2.png --seconds 5)
+  set(mooneye_cgb ${roms}/mooneye-test-suite/misc)
+  foreach(t boot_div-cgbABCDE boot_hwio-C boot_regs-cgb bits/unused_hwio-C ppu/vblank_stat_intr-C)
+    string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
+    add_test(NAME gb_cgb_mooneye_${name} COMMAND gb_test_runner ${mooneye_cgb}/${t}.gb --model cgb --quiet --seconds 10)
+  endforeach()
+  add_test(NAME gb_cgb_dmg_acid2 COMMAND gb_test_runner ${roms}/dmg-acid2/dmg-acid2.gb --model cgb
+           --expect ${roms}/dmg-acid2/dmg-acid2-cgb.png --seconds 5)
+  foreach(t apu/channel_1/channel_1_delay apu/channel_1/channel_1_restart
+            apu/channel_1/channel_1_restart_nrx2_glitch apu/channel_1/channel_1_stop_div
+            apu/channel_1/channel_1_volume_div apu/channel_2/channel_2_delay apu/channel_2/channel_2_restart
+            apu/channel_2/channel_2_restart_nrx2_glitch apu/channel_2/channel_2_stop_div
+            apu/channel_2/channel_2_volume_div apu/channel_3/channel_3_and_glitch
+            apu/channel_3/channel_3_delay apu/channel_3/channel_3_first_sample
+            apu/channel_3/channel_3_restart_delay apu/channel_3/channel_3_shift_delay
+            apu/channel_3/channel_3_shift_skip_delay apu/channel_3/channel_3_stop_delay
+            apu/channel_3/channel_3_stop_div apu/channel_3/channel_3_wave_ram_dac_on_rw
+            apu/channel_3/channel_3_wave_ram_locked_write apu/channel_4/channel_4_lfsr
+            apu/channel_4/channel_4_lfsr15 apu/channel_4/channel_4_lfsr_15_7 apu/channel_4/channel_4_lfsr_7_15
+            apu/channel_4/channel_4_lfsr_restart apu/channel_4/channel_4_lfsr_restart_fast
+            apu/channel_4/channel_4_volume_div apu/div_write_trigger apu/div_write_trigger_volume
+            dma/gbc_dma_cont dma/gdma_addr_mask dma/hdma_lcd_off dma/hdma_mode0 ppu/blocking_bgpi_increase)
+    string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
+    add_test(NAME gb_cgb_samesuite_${name} COMMAND gb_test_runner ${roms}/same-suite/${t}.gb --model cgb --quiet --seconds 10)
+  endforeach()
+  add_test(NAME gb_cgb_mealybug_m2_win_en_toggle COMMAND gb_test_runner
+           ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb --model cgb
+           --expect ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle_cgb_c.png --seconds 5)
+  # mealybug-tearoom (mid-line register writes): the ones that match the DMG's screenshots so far.
+  add_test(NAME gb_mealybug_m2_win_en_toggle COMMAND gb_test_runner
+           ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb
+           --expect ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle_dmg_blob.png --seconds 5)
+else()
+  message(STATUS "Game Boy test ROMs not found in ${NUKORA_GB_TEST_ROMS_DIR}: skipping gb_blargg_* tests")
+endif()
+
 # ---- SNES: the 65C816 ----
 add_executable(w65816_unit_test snes/tests/w65816_unit_test.cpp)
 target_link_libraries(w65816_unit_test PRIVATE snes_core)
@@ -344,10 +477,63 @@ if(EXISTS "${NUKORA_MMX2}" AND EXISTS "${NUKORA_SNES_FIRMWARE}/cx4.rom")
            --boot 4700 --firmware "${NUKORA_SNES_FIRMWARE}/cx4.rom" --crc 6A354BD0)
 endif()
 
+# ---- Game Boy: the user's games (gb/tests/roms/games, never in this repository) ----
+# Regression checks: the screen's CRC at a point of each game's opening, with
+# buttons pressed on the way (the pictures were checked by eye when recorded).
+set(NUKORA_GB_GAMES ${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/roms/games)
+set(NUKORA_GB_POKEMON_RED "${NUKORA_GB_GAMES}/Pokemon - Red Version (USA, Europe) (SGB Enhanced).gb")
+set(NUKORA_GB_LINKS_AWAKENING "${NUKORA_GB_GAMES}/Legend of Zelda, The - Link's Awakening (USA, Europe) (Rev 2).gb")
+if(EXISTS "${NUKORA_GB_POKEMON_RED}")
+  add_test(NAME gb_game_pokemon_red COMMAND gb_test_runner "${NUKORA_GB_POKEMON_RED}" --seconds 30
+           --keys start,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a --crc A3B05554)  # Oak: "My name is OAK!"
+endif()
+if(EXISTS "${NUKORA_GB_LINKS_AWAKENING}")
+  add_test(NAME gb_game_links_awakening COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING}" --seconds 40
+           --keys start,start,a,start,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a --crc 94C79FE5)  # the name screen
+endif()
+set(NUKORA_GB_LINKS_AWAKENING_DX "${NUKORA_GB_GAMES}/Legend of Zelda, The - Link's Awakening DX (USA, Europe) (Rev 2) (SGB Enhanced) (GB Compatible).gbc")
+set(NUKORA_GB_POKEMON_CRYSTAL "${NUKORA_GB_GAMES}/Pokemon - Crystal Version (USA, Europe) (Rev 1).gbc")
+if(EXISTS "${NUKORA_GB_LINKS_AWAKENING_DX}")
+  add_test(NAME gb_game_links_awakening_dx COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING_DX}" --model cgb
+           --seconds 15 --crc CEB16F24)  # the storm at sea
+endif()
+if(EXISTS "${NUKORA_GB_POKEMON_CRYSTAL}")
+  add_test(NAME gb_game_pokemon_crystal COMMAND gb_test_runner "${NUKORA_GB_POKEMON_CRYSTAL}" --model cgb
+           --seconds 40 --crc 31DDA630)  # Suicune in the intro
+endif()
+# The player's boot ROMs (never part of Nukora): dmg_boot.bin and cgb_boot.bin in
+# gb/tests/firmware/ (or point NUKORA_GB_FIRMWARE elsewhere).
+set(NUKORA_GB_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/firmware" CACHE PATH "Folder with dmg_boot.bin / cgb_boot.bin (optional)")
+if(EXISTS "${NUKORA_GB_FIRMWARE}/dmg_boot.bin" AND EXISTS "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb")
+  add_test(NAME gb_boot_dmg COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb"
+           --boot "${NUKORA_GB_FIRMWARE}/dmg_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2-dmg.png" --seconds 8)
+endif()
+if(EXISTS "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" AND EXISTS "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc")
+  add_test(NAME gb_boot_cgb COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc"
+           --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.png" --seconds 8)
+  add_test(NAME gb_boot_cgb_dmg_acid2 COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb" --model cgb
+           --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2-cgb.png" --seconds 8)
+endif()
+if(EXISTS "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" AND EXISTS "${NUKORA_GB_LINKS_AWAKENING}")
+  # Colourised by the boot ROM (the palette it picks by the title): the beach.
+  add_test(NAME gb_game_links_awakening_colorized COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING}" --model cgb
+           --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --seconds 30 --crc D9882B30)
+endif()
+
+# ---- speed (not a test: run it by hand on a game, in Release) ----
+add_executable(core_bench tools/core_bench.cpp)
+target_link_libraries(core_bench PRIVATE frontend_lib)
+
 # ---- determinism and input recordings (the speedrun groundwork) ----
 # Each game here (whichever are present) is run three times and compared state by state.
 set(NUKORA_DETERMINISM_GAMES "")
-foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}")
+foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/rtc3test/rtc3test.gb"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc"
+                  "${NUKORA_GB_GAMES}/Pokemon - Crystal Version (USA, Europe) (Rev 1).gbc"
+                  "${NUKORA_GB_POKEMON_RED}" "${NUKORA_GB_LINKS_AWAKENING}")
   if(EXISTS "${candidate}")
     list(APPEND NUKORA_DETERMINISM_GAMES "${candidate}")
   endif()
@@ -376,6 +562,9 @@ if(EXISTS "${NUKORA_TMZ}")  # (an SNES game with a clock and battery RAM, thread
   add_test(NAME movie_test COMMAND movie_test "${NUKORA_TMZ}" "${NUKORA_SNES_FIRMWARE}")
 else()
   add_test(NAME movie_test COMMAND movie_test)
+endif()
+if(EXISTS "${NUKORA_GB_POKEMON_CRYSTAL}")  # (a cartridge clock, a battery, double speed)
+  add_test(NAME gb_movie_test COMMAND movie_test "${NUKORA_GB_POKEMON_CRYSTAL}")
 endif()
 # gilyon's cputest (github.com/gilyon/snes-tests releases): cputest/cputest-basic.sfc, cputest-full.sfc
 foreach(rom basic full)

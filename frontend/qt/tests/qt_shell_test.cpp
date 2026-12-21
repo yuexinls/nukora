@@ -300,6 +300,16 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
   CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
+  {  // the video page: Game Boy ghosting is a choice of three, remembered
+    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 0);
+    auto* ghosting = window->findChild<QObject*>("gbGhosting");
+    CHECK(ghosting && ghosting->property("count").toInt() == 3 && ghosting->property("currentIndex").toInt() == 0);
+    backend.setGbGhosting(2);
+    CHECK(ghosting && ghosting->property("currentIndex").toInt() == 2 && settings.intValue("gb/ghosting", 0) == 2);
+    QTest::qWait(300);
+    window->grabWindow().save("/tmp/settings_video.png");
+    backend.setGbGhosting(0);
+  }
   {  // the controls page draws the controller (an SVG image, loaded) and its boxes; SNES too
     if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 2);
     auto* drawing = window->findChild<QQuickItem*>("controllerDrawing");
@@ -324,6 +334,14 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
       QTest::qWait(300);
       window->grabWindow().save("/tmp/ctl_snes.png");
       backend.cancelCapture();
+      choice->setProperty("currentIndex", 2);
+      CHECK(wait_for([&] {
+        return drawing->property("source").toString().endsWith("gameboy.svg") && drawing->property("status").toInt() == 1;
+      }));
+      backend.startCapture(static_cast<int>(emu::Role::Select), false);
+      QTest::qWait(300);
+      window->grabWindow().save("/tmp/ctl_gb.png");
+      backend.cancelCapture();
       choice->setProperty("currentIndex", 0);
     }
   }
@@ -338,6 +356,8 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
       auto* snes_line = window->findChild<QObject*>("snesControllerCredit");
       CHECK(snes_line && snes_line->property("text").toString().contains("DhulKarnain") &&
             snes_line->property("text").toString().contains("Drilnoth") && snes_line->property("text").toString().contains("CC0"));
+      auto* gb_line = window->findChild<QObject*>("gameBoyCredit");
+      CHECK(gb_line && gb_line->property("text").toString().contains("vorre") && gb_line->property("text").toString().contains("CC0"));
       QTest::qWait(300);
       window->grabWindow().save("/tmp/credits.png");
       QMetaObject::invokeMethod(credits, "close");

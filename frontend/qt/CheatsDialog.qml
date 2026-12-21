@@ -47,7 +47,12 @@ Dialog {
                 id: code
                 objectName: "cheatCode"
                 Layout.fillWidth: true
-                placeholderText: qsTr("SXIOPO  or  0075:09")
+                placeholderText: {
+                    const id = dialog.backend.systemId
+                    return id === "gb" || id === "gbc" ? qsTr("00A-17B-C49  or  010138CD  or  C0A0:09")
+                         : id === "snes" ? qsTr("C2B5-3D0F  or  7E0DBF09")
+                         : qsTr("SXIOPO  or  0075:09")
+                }
                 onAccepted: dialog.add()
             }
             TextField {

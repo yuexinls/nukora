@@ -65,7 +65,7 @@ On GitHub, `.github/workflows/release.yml` does the same when a tag is pushed:
 
 1. Set the version in `common/version.h` and write
    `docs/release-notes/v<version>.md`.
-2. `git tag v0.5.2-alpha` and `git push origin v0.5.2-alpha` (the tag must match
+2. `git tag v0.6.0-alpha` and `git push origin v0.6.0-alpha` (the tag has to match
    the version, or the workflow stops).
 3. The workflow builds with Qt 6.12.1, runs the tests, packages the zip and
    opens a draft release with it. Check it then press *Publish*.
@@ -125,6 +125,31 @@ Test ROMs go in `snes/tests/roms/`:
 Chip firmware goes in `snes/tests/firmware/` (`dsp1b.rom`, `cx4.rom`,
 `st010.rom`, `st011.rom`); with it, the chip tests run the real programs.
 
+### Game Boy
+
+The CPU (SM83) is checked against SingleStepTests' sm83 suite (which is 192 MB of JSON):
+
+```
+git clone --depth 1 https://github.com/SingleStepTests/sm83 gb/tests/data/sm83
+```
+
+(Or you can point `-DNUKORA_SM83_TESTS_DIR=` at another copy's `v1` folder.)
+
+The test ROMs come already built in the release zip of
+[c-sp/game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms/releases)
+(blargg, mooneye, SameSuite, dmg-acid2, cgb-acid2, mealybug-tearoom and more):
+unzip it into `gb/tests/roms/game-boy-test-roms/` (or point
+`-DNUKORA_GB_TEST_ROMS_DIR=` at it). `gb_test_runner <rom>` runs one and reads
+its verdict (blargg's serial output, mooneye's registers), or it'll compare the
+screen with a reference screenshot (`--expect ref.png`).
+
+`--model dmg|cgb` picks the Game Boy or the Game Boy Color (by default only the
+Color for ROMs that are only Color).
+
+For the boot ROM test, put your own `dmg_boot.bin` in `gb/tests/firmware/`
+(optional). Your own games go in `gb/tests/roms/games/`
+(CMakeLists.txt names the ones it checks that is Pokémon Red and Link's Awakening)
+
 ### Determinism
 
 Input recordings rest on every core running the same way twice.
@@ -134,6 +159,12 @@ same input and compares the whole state every second; `movie_test` records and
 replays through the session. A struct saved whole into a state must have no
 padding (see `common/archive.h`): `tools/check_state_padding.py` checks this
 from the compiler's layouts and runs as a test where clang++ is installed.
+
+### Speed
+
+`core_bench <rom> [<rom>...]` runs games without displaying a window or timing,
+outputting the speed of each core relative to that of the actual console. Build
+this in Release.
 
 ### Tools
 

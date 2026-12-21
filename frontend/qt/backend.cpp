@@ -18,6 +18,7 @@
 #include "frontend/qt/library.h"
 #include "frontend/qt/qt_keys.h"
 #include <QDir>
+#include <QFile>
 #include <QImage>
 #include <QThreadPool>
 #include <QGuiApplication>
@@ -358,6 +359,46 @@ void Backend::restartGame() {
 double Backend::pixelAspect() const {
   Console* c = const_cast<Session&>(session_).console();
   return c && hasGame() && c->system().pixel_aspect > 0 ? c->system().pixel_aspect : 1.0;
+}
+
+void Backend::setGbPalette(int choice) {
+  if (choice == gbPalette() || choice < 0 || choice > 2) return;
+  session_.set_core_option("palette", choice);
+  emit gbPaletteChanged();
+}
+
+void Backend::setGbGhosting(int mode) {
+  if (mode == gbGhosting()) return;
+  session_.set_core_option("lcd_ghosting", mode);
+  emit gbGhostingChanged();
+}
+
+void Backend::setGbBootRom(bool on) {
+  if (on == gbBootRom()) return;
+  session_.set_core_option("boot_rom", on ? 1 : 0);
+  emit gbBootRomChanged();
+}
+
+bool Backend::gbBootRomFound(const QString& name) const {
+  return QFile::exists(QDir(QString::fromStdString(session_.firmware_folder())).filePath(name));
+}
+
+void Backend::setGbColorCorrection(bool on) {
+  if (on == gbColorCorrection()) return;
+  session_.set_core_option("color_correction", on ? 1 : 0);
+  emit gbColorCorrectionChanged();
+}
+
+void Backend::setGbHardwareClicks(bool on) {
+  if (on == gbHardwareClicks()) return;
+  session_.set_core_option("sound", on ? 1 : 0);
+  emit gbHardwareClicksChanged();
+}
+
+void Backend::setGbColorize(bool on) {
+  if (on == gbColorize()) return;
+  session_.set_core_option("colorize", on ? 1 : 0);
+  emit gbColorizeChanged();
 }
 
 void Backend::setNoSpriteLimit(bool on) {

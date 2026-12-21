@@ -45,6 +45,13 @@ Dialog {
                   + "<a href=\"https://commons.wikimedia.org/wiki/User:Drilnoth\">Drilnoth</a>, "
                   + "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>."
         }
+        Entry {
+            objectName: "gameBoyCredit"
+            text: "Game Boy: <i>Gameboy.svg</i> by Open Clip Art Library user vorre, uploaded to "
+                  + "<a href=\"https://commons.wikimedia.org/wiki/File:Gameboy.svg\">Wikimedia Commons</a> by "
+                  + "<a href=\"https://commons.wikimedia.org/wiki/User:Mizunoryu\">Mizunoryu</a>, "
+                  + "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>. Wordmark removed."
+        }
         Label { text: qsTr("Built with"); font.bold: true; Layout.topMargin: 6 }
         Entry { text: "<a href=\"https://www.qt.io/\">Qt 6</a> (LGPL v3)" }
         Entry { text: "<a href=\"https://www.libsdl.org/\">SDL 2</a> (zlib licence): sound and gamepads" }

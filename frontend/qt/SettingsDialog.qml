@@ -78,6 +78,77 @@ Dialog {
                     checked: dialog.backend.screenshotsAsShown
                     onToggled: dialog.backend.screenshotsAsShown = checked
                 }
+                Label {
+                    text: qsTr("Game Boy")
+                    font.bold: true
+                    Layout.topMargin: 8
+                }
+                RowLayout {
+                    Label { text: qsTr("Palette") }
+                    ComboBox {
+                        objectName: "gbPalette"
+                        implicitContentWidthPolicy: ComboBox.WidestText
+                        model: [qsTr("Green (the DMG's screen)"), qsTr("Grey"), qsTr("Game Boy Pocket")]
+                        currentIndex: dialog.backend.gbPalette
+                        onActivated: (i) => dialog.backend.gbPalette = i
+                    }
+                }
+                RowLayout {
+                    Label { text: qsTr("LCD ghosting") }
+                    ComboBox {
+                        objectName: "gbGhosting"
+                        implicitContentWidthPolicy: ComboBox.WidestText
+                        model: [qsTr("Off"), qsTr("Simple"), qsTr("Realistic")]
+                        currentIndex: dialog.backend.gbGhosting
+                        onActivated: (i) => dialog.backend.gbGhosting = i
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Blends each frame with the one before, as the Game Boy's slow screen did. Some games flicker sprites on purpose to look see-through: this shows them as intended. Realistic blends odd and even lines in turn, as the real screen did: flashes show fine horizontal lines.")
+                    }
+                }
+                CheckBox {
+                    objectName: "gbBootRom"
+                    readonly property bool found: dialog.visible && (dialog.backend.gbBootRomFound("dmg_boot.bin")
+                                                                      || dialog.backend.gbBootRomFound("cgb_boot.bin"))
+                    text: found ? qsTr("Show the Nintendo logo at start (dmg_boot.bin / cgb_boot.bin)")
+                                : qsTr("Show the Nintendo logo at start (needs dmg_boot.bin or cgb_boot.bin in the firmware folder)")
+                    enabled: found
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Runs the Game Boy's own start-up program from your firmware folder: dmg_boot.bin for Game Boy games, cgb_boot.bin for Game Boy Color games. Takes effect from the next game you start.")
+                    checked: found && dialog.backend.gbBootRom
+                    onToggled: dialog.backend.gbBootRom = checked
+                }
+                CheckBox {
+                    objectName: "gbColorCorrection"
+                    text: qsTr("Game Boy Color: colour correction")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Shows Game Boy Color colours as its screen did: softer and slightly mixed. Off: the raw colours, brighter and more saturated.")
+                    checked: dialog.backend.gbColorCorrection
+                    onToggled: dialog.backend.gbColorCorrection = checked
+                }
+                CheckBox {
+                    objectName: "gbColorize"
+                    readonly property bool found: dialog.visible && dialog.backend.gbBootRomFound("cgb_boot.bin")
+                    text: found ? qsTr("Colourise Game Boy games (cgb_boot.bin)")
+                                : qsTr("Colourise Game Boy games (needs cgb_boot.bin in the firmware folder)")
+                    enabled: found
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Plays original Game Boy games as a Game Boy Color would: its start-up program picks colours for many of Nintendo's games (other games get a default set). Takes effect from the next game you start.")
+                    checked: found && dialog.backend.gbColorize
+                    onToggled: dialog.backend.gbColorize = checked
+                }
+                CheckBox {
+                    objectName: "gbHardwareClicks"
+                    text: qsTr("Game Boy sound: keep the hardware's clicks")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("The real console's sound circuit shifts with each channel's volume, so notes start with a faint click or thump. Off (the default): the same music without them.")
+                    checked: dialog.backend.gbHardwareClicks
+                    onToggled: dialog.backend.gbHardwareClicks = checked
+                }
                 Item { Layout.fillHeight: true }
             }
 
@@ -121,9 +192,9 @@ Dialog {
                         id: controller
                         objectName: "controllerChoice"
                         visible: !allButtons.checked
-                        model: [qsTr("NES controller"), qsTr("SNES controller")]
+                        model: [qsTr("NES controller"), qsTr("SNES controller"), qsTr("Game Boy")]
                         // (The controller of the game being played, at first.)
-                        currentIndex: dialog.backend.systemId === "snes" ? 1 : 0
+                        currentIndex: dialog.backend.systemId === "snes" ? 1 : dialog.backend.systemId.startsWith("gb") ? 2 : 0
                         onActivated: dialog.backend.cancelCapture()
                     }
                     ToolButton { id: allButtons; objectName: "allButtons"; text: qsTr("All buttons"); checkable: true }
@@ -134,7 +205,7 @@ Dialog {
                     Layout.alignment: Qt.AlignHCenter
                     backend: dialog.backend
                     pad: device.currentIndex === 1
-                    system: controller.currentIndex === 1 ? "snes" : "nes"
+                    system: ["nes", "snes", "gb"][controller.currentIndex]
                 }
                 ListView {
                     id: roles

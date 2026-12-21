@@ -6,11 +6,11 @@
 
 // A controller with each button's binding in a box joined to it: click a box
 // and press a key or a gamepad button; × clears. `system` picks the
-// controller ("nes" or "snes"), `pad` gamepad bindings over keyboard ones.
+// controller ("nes", "snes" or "gb"), `pad` gamepad bindings over keyboard ones.
 //
 // The drawings (art/, credited in the Credits dialog): "Nes controller.svg" by
-// Fant0men (CC BY-SA 3.0) and "SNES controller.svg" by DhulKarnain (CC0),
-// both from Wikimedia Commons, shown as they are.
+// Fant0men (CC BY-SA 3.0) and "SNES controller.svg" by DhulKarnain (CC0)
+// and "Gameboy.svg" by vorre (CC0), all from Wikimedia Commons.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
@@ -71,17 +71,31 @@ Control {
                 { role: roleB, name: qsTr("B"), x: 744, y: 371, w: 62, h: 62, round: true, side: "bottom", at: 482 },
                 { role: roleA, name: qsTr("A"), x: 821.6, y: 303, w: 62, h: 62, round: true, side: "bottom", at: 548 }
             ]
+        },
+        gb: {  // (tall: its boxes stand beside it; `at`: the box's centre down the drawing)
+            source: "art/gameboy.svg", vx: 8, vy: 2, vw: 565, vh: 942, drawW: 234, drawX: 183, beside: true,
+            buttons: [
+                { role: roleUp, name: qsTr("Up"), x: 125, y: 588, w: 46, h: 46, round: false, side: "left", at: 540 },
+                { role: roleLeft, name: qsTr("Left"), x: 78, y: 636, w: 46, h: 46, round: false, side: "left", at: 636 },
+                { role: roleDown, name: qsTr("Down"), x: 125, y: 682, w: 46, h: 46, round: false, side: "left", at: 731 },
+                { role: roleRight, name: qsTr("Right"), x: 168, y: 636, w: 46, h: 46, round: false, side: "left", at: 822 },
+                { role: roleSelect, name: qsTr("Select"), x: 215, y: 770, w: 76, h: 48, round: true, side: "left", at: 908 },
+                { role: roleB, name: qsTr("B"), x: 410, y: 649, w: 70, h: 70, round: true, side: "right", at: 530 },
+                { role: roleA, name: qsTr("A"), x: 504, y: 607, w: 70, h: 70, round: true, side: "right", at: 623 },
+                { role: roleStart, name: qsTr("Start"), x: 312, y: 770, w: 76, h: 48, round: true, side: "right", at: 735 }
+            ]
         }
     })
-    readonly property var layout: layouts[system] || layouts.nes
+    readonly property var layout: layouts[system === "gbc" ? "gb" : system] || layouts.nes
 
     // Where the drawing goes: room for a column of boxes on the left and a row above and below.
     readonly property real boxW: 62
     readonly property real boxH: 30
     readonly property real gap: 40
-    readonly property real drawX: 74
-    readonly property real drawY: boxH + gap
-    readonly property real drawW: 520
+    readonly property bool beside: layout.beside === true  // (boxes left and right, none above or below)
+    readonly property real drawX: layout.drawX || 74
+    readonly property real drawY: beside ? 4 : boxH + gap
+    readonly property real drawW: layout.drawW || 520
     readonly property real scale: drawW / layout.vw
     function px(x) { return drawX + (x - layout.vx) * scale }
     function py(y) { return drawY + (y - layout.vy) * scale }
@@ -92,8 +106,8 @@ Control {
     function lit(role) { return backend.captureRole === role && backend.capturePad === pad }
 
     padding: 0
-    implicitWidth: drawX + drawW + 6
-    implicitHeight: drawY + drawing.height + gap + boxH
+    implicitWidth: 600
+    implicitHeight: beside ? drawing.height + 8 : drawY + drawing.height + gap + boxH
 
     Image {
         id: drawing
@@ -117,8 +131,11 @@ Control {
             readonly property real ay: map.py(modelData.y)
             readonly property bool capturing: map.lit(modelData.role)
             // The box's centre.
-            readonly property real bx: modelData.side === "left" ? map.boxW / 2 + 4 : modelData.at
-            readonly property real by: modelData.side === "top" ? map.boxH / 2
+            readonly property real bx: map.beside ? (modelData.side === "left" ? map.drawX - map.gap - map.boxW / 2
+                                                                               : map.drawX + map.drawW + map.gap + map.boxW / 2)
+                                      : modelData.side === "left" ? map.boxW / 2 + 4 : modelData.at
+            readonly property real by: map.beside ? map.py(modelData.at)
+                                      : modelData.side === "top" ? map.boxH / 2
                                       : modelData.side === "bottom" ? map.drawY + drawing.height + map.gap + map.boxH / 2
                                       : ay
 
@@ -142,7 +159,10 @@ Control {
                     strokeWidth: 1.5
                     fillColor: "transparent"
                     PathPolyline {
-                        path: b.modelData.side === "left"
+                        path: map.beside
+                              ? [Qt.point(b.bx + (b.modelData.side === "left" ? 1 : -1) * map.boxW / 2, b.by),
+                                 Qt.point(b.ax, b.by), Qt.point(b.ax, b.ay)]
+                              : b.modelData.side === "left"
                               ? [Qt.point(map.boxW + 4, b.ay), Qt.point(b.ax, b.ay)]
                               : [Qt.point(b.bx, b.modelData.side === "top" ? map.boxH : b.by - map.boxH / 2),
                                  Qt.point(b.bx, b.ay), Qt.point(b.ax, b.ay)]

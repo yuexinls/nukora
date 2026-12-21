@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "common/tests/test_util.h"
-#include "snes/tests/sst_json.h"
+#include "common/tests/sst_json.h"
 #include "snes/core/w65816.h"
 
 using emu::u16;

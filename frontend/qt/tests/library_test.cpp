@@ -313,6 +313,38 @@ int main(int argc, char** argv) {
       CHECK(meta.waitIdle());
       CHECK(QFile::exists(lib.boxartPath(sha1_after_header(zelda2))));
     }
+    {  // Color games: under Game Boy Color, or under Game Boy when No-Intro has them there
+      auto gb_rom = [](char tag, int cgb) {
+        QByteArray d(0x8000, tag);
+        d[0x143] = static_cast<char>(cgb);
+        d[0x147] = d[0x148] = d[0x149] = 0;
+        return d;
+      };
+      auto sha1 = [](const QByteArray& d) { return QString::fromLatin1(QCryptographicHash::hash(d, QCryptographicHash::Sha1).toHex()); };
+      const QByteArray color = gb_rom('c', 0xC0), dual = gb_rom('d', 0x80), mono = gb_rom('m', 0);
+      auto dat_of = [&](const QString& name, const QByteArray& d) {
+        return ("clrmamepro (\n)\ngame (\n\tname \"" + name + "\"\n\trom ( name \"x\" sha1 " + sha1(d).toUpper() + " )\n)\n").toUtf8();
+      };
+      const QString gb = "Nintendo - Game Boy", gbc = "Nintendo - Game Boy Color";
+      CHECK(write(server + "/db/" + gbc + ".dat", dat_of("Color Game (USA)", color)));
+      CHECK(write(server + "/db/" + gb + ".dat", dat_of("Dual Game (USA)", dual) + dat_of("Mono Game (USA)", mono)));
+      CHECK(QDir().mkpath(server + "/thumbs/" + gb + "/Named_Boxarts") && QDir().mkpath(server + "/thumbs/" + gbc + "/Named_Boxarts"));
+      CHECK(art.save(server + "/thumbs/" + gbc + "/Named_Boxarts/Color Game (USA).png"));
+      CHECK(art.save(server + "/thumbs/" + gb + "/Named_Boxarts/Dual Game (USA).png"));
+      CHECK(art.save(server + "/thumbs/" + gb + "/Named_Boxarts/Mono Game (USA).png"));
+      const QString data_gb = tmp.filePath("data_gb"), dir_gb = tmp.filePath("games_gb");
+      CHECK(write(dir_gb + "/a.gbc", color) && write(dir_gb + "/b.gb", dual) && write(dir_gb + "/c.gb", mono));
+      Library lib(registry, data_gb);
+      CHECK(lib.open());
+      Metadata meta(&lib, data_gb, sources);
+      lib.addFolder(dir_gb);
+      lib.waitForScan();
+      CHECK(meta.waitIdle());
+      LibraryGame g;
+      CHECK(lib.game(sha1(color), &g) && g.system == "gbc" && g.db_name == "Color Game (USA)" && g.boxart_state == 1);
+      CHECK(lib.game(sha1(dual), &g) && g.system == "gbc" && g.db_name == "Dual Game (USA)" && g.boxart_state == 1);
+      CHECK(lib.game(sha1(mono), &g) && g.system == "gb" && g.db_name == "Mono Game (USA)" && g.boxart_state == 1);
+    }
     {  // A new start: the database comes from the cache (the server is gone); turned off: nothing.
       CHECK(QDir(server + "/db").removeRecursively());
       CHECK(write(dir2 + "/More (USA).nes", nes_rom('O')));

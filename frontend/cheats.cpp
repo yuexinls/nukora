@@ -59,6 +59,56 @@ bool decode_snes_game_genie(const std::string& code, Cheat& out) {
   return true;
 }
 
+// Game Boy Game Genie "ABC-DEF-GHI": AB the new value, FCDE the address with F
+// inverted, G and I the byte expected there (scrambled); H is a check digit
+// nobody relies on (Pan Docs, "Game Genie/Shark Cheats").
+bool decode_gb_game_genie(const std::string& code, Cheat& out) {
+  std::string d;
+  for (size_t i = 0; i < code.size(); ++i) {
+    if (code[i] == '-') {
+      if (i != 3 && i != 7) return false;
+      continue;
+    }
+    d += code[i];
+  }
+  const bool dashed = d.size() != code.size();
+  if ((d.size() != 6 && d.size() != 9) || (dashed && code.size() != d.size() + d.size() / 3 - 1)) return false;
+  u32 n[9] = {};
+  for (size_t i = 0; i < d.size(); ++i)
+    if (!hex(d.substr(i, 1), 0xF, n[i])) return false;
+  out.kind = Cheat::Kind::ReadPatch;
+  out.value = static_cast<u8>(n[0] << 4 | n[1]);
+  out.address = (n[5] ^ 0xF) << 12 | n[2] << 8 | n[3] << 4 | n[4];
+  out.compare = -1;
+  if (out.address >= 0x8000) return false;  // (the device sits on the cartridge's ROM)
+  if (d.size() == 9) {
+    const u32 gi = n[6] << 4 | n[8];
+    out.compare = static_cast<int>(((gi >> 2 | gi << 6) & 0xFF) ^ 0xBA);
+  }
+  return true;
+}
+
+bool decode_gameshark(const std::string& code, Cheat& out) {
+  u32 v = 0;
+  if (code.size() != 8 || !hex(code, 0xFFFFFFFFu, v)) return false;
+  const u32 type = v >> 24, address = (v & 0xFF) << 8 | ((v >> 8) & 0xFF);
+  out.kind = Cheat::Kind::RamWrite;
+  out.value = static_cast<u8>(v >> 16);
+  out.compare = -1;
+  out.address = address;
+  if (type <= 0x01) return (address >= 0xA000 && address < 0xE000) || (address >= 0xFF80 && address < 0xFFFF);
+  // A bank by number: only in its own window; elsewhere the type changes nothing.
+  if (type >= 0x80 && type <= 0x8F) {
+    if (address >= 0xA000 && address < 0xC000) out.address |= type << 16;
+    return address >= 0xA000 && address < 0xE000;
+  }
+  if (type >= 0x90 && type <= 0x97) {
+    if (address >= 0xD000 && address < 0xE000 && type != 0x90) out.address |= type << 16;
+    return address >= 0xA000 && address < 0xE000;
+  }
+  return false;
+}
+
 bool decode_game_genie(const std::string& code, Cheat& out) {
   if (code.size() != 6 && code.size() != 8) return false;
   int n[8] = {};
@@ -107,6 +157,11 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
         out.push_back(c);
         continue;
       }
+      const bool game_boy = system_id == "gb" || system_id == "gbc";
+      if (game_boy && (decode_gb_game_genie(p, c) || decode_gameshark(p, c))) {
+        out.push_back(c);
+        continue;
+      }
       u32 par = 0;
       if (system_id == "snes" && p.size() == 8 && hex(p, 0xFFFFFFFFu, par)) {  // Pro Action Replay: AAAAAAVV
         c.address = par >> 8;
@@ -120,6 +175,7 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
       error = "'" + p + "' is not a code Nukora knows" +
               (system_id == "nes"    ? " (Game Genie: 6 or 8 letters)"
                : system_id == "snes" ? " (Game Genie: XXXX-XXXX; Pro Action Replay: 8 hex digits)"
+               : game_boy            ? " (Game Genie: XXX-XXX or XXX-XXX-XXX; GameShark: 8 hex digits)"
                                      : "");
       return false;
     }
@@ -140,6 +196,8 @@ bool parse_cheat(const std::string& system_id, const std::string& text, const st
     } else {
       for (const MemoryRegion& r : ram)
         if (r.mapped && a >= r.address && a < r.address + r.size) c.kind = Cheat::Kind::RamWrite;
+      // (the Game Boys: everything from $8000 is RAM, even a bank not in place right now)
+      if ((system_id == "gb" || system_id == "gbc") && a >= 0x8000) c.kind = Cheat::Kind::RamWrite;
     }
     out.push_back(c);
   }

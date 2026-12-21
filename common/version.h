@@ -8,8 +8,8 @@
 
 // The one place the version is written. CMakeLists.txt reads these two lines
 // (the project's VERSION, the .exe's file details, the release package's name),
-// and the release workflow checks a tag against them (v0.5.2-alpha).
-#define NUKORA_VERSION "0.5.2"  // x.y.z (sent to RetroAchievements, which wants exactly that)
+// and the release workflow checks a tag against them (v0.6.0-alpha).
+#define NUKORA_VERSION "0.6.0"  // x.y.z (sent to RetroAchievements, which wants exactly that)
 #define NUKORA_STAGE "alpha"    // "alpha", "beta", or "" for a final release
 
 namespace emu {

@@ -5,6 +5,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#include <algorithm>
 #include "common/types.h"
 
 namespace emu::frontend {
@@ -41,6 +42,37 @@ class FramePacer {
   u64 period_;
   u64 deadline_ = 0;
   bool started_ = false;
+};
+
+// The emulation thread's own clock beside the display's ticks (display sync):
+// when to run a step if no tick has come. The ticks lead as long as they are no
+// more than kSlack slower than the console: a 60 Hz screen runs a 60.0988 Hz
+// console at 60 on purpose (frames_for_vsync), and a step slipped in between
+// would be a skipped frame. Below that (Windows' snipping tool: ~50 a second)
+// or with no ticks at all, it steps half a period after the step was due.
+class SyncClock {
+ public:
+  static constexpr u64 kSlackPerMille = 5;  // (above frames_for_vsync's 0.4%)
+
+  SyncClock(u64 period_ns, u64 now) : period_(period_ns + period_ns * kSlackPerMille / 1000), due_(now) {}
+
+  // Right after a step: the latest time to wait for a tick.
+  u64 deadline(u64 now) {
+    due_ += period_;
+    // Ticks run ahead: the lead is capped, but at two periods, not one. A late
+    // tick right after a step of our own is a lead of up to 1.5 periods that
+    // has to be remembered, or the game runs too fast (66 fps on 50 ticks).
+    if (due_ > now + 2 * period_) due_ = now + 2 * period_;
+    if (due_ + kMaxLag * period_ < now) due_ = now;  // a long stall: no burst afterwards
+    // (whatever the lead, no more than 1.5 periods without a picture)
+    return std::min(due_, now + period_) + period_ / 2;
+  }
+  void restart(u64 now) { due_ = now; }
+
+ private:
+  static constexpr u64 kMaxLag = 4;
+  u64 period_;
+  u64 due_;  // when the next step is due
 };
 
 }  // namespace emu::frontend

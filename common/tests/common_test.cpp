@@ -41,6 +41,9 @@ int main(int, char**) {
     auto cut = file;
     cut.pop_back();
     CHECK(!read_state_file(cut, h, out, err));
+    auto damaged = file;  // one bit in the payload: the checksum catches it
+    damaged[file.size() - 10] ^= 1;
+    CHECK(!read_state_file(damaged, h, out, err) && err == "damaged save state");
     auto bad = file;
     bad[0] = 'X';
     CHECK(!read_state_file(bad, h, out, err));
@@ -48,6 +51,7 @@ int main(int, char**) {
     CHECK(std::memcmp(file.data(), "NUKOSTAT", 8) == 0);
     auto legacy = file;  // a state saved under the working title, Nemu: still read
     std::memcpy(legacy.data(), "NEMUSTAT", 8);
+    legacy.resize(legacy.size() - 8);  // (and from before the checksum)
     CHECK(read_state_file(legacy, h, out, err));
     CHECK(out == payload);
     const auto blank = write_state_file("test", 0, VideoFrame{}, payload);  // no picture: no thumbnail
