@@ -8,6 +8,8 @@
 // the picture in each palette, LCD ghosting, silence at the right rate, the
 // controls, the battery region (with the clock's footer), save states,
 // options, and what is refused.
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -85,15 +87,60 @@ void test_picture_and_sound() {
   CHECK(c.set_option("palette", 1));
   c.run_frame();
   CHECK_EQ(c.video().pixels[0], 0x000000u);  // (unchanged picture: stays)
-  // Silence, at 48000 samples a second.
+  // 48000 samples a second.
   std::vector<s16> buf(48000 * 2, 123);
   size_t got = c.drain_audio(buf.data(), buf.size() / 2);
   for (int i = 0; i < 60; ++i) c.run_frame();
   got = c.drain_audio(buf.data(), buf.size() / 2);
   CHECK(got > 48000 - 900 && got < 48000 + 900);  // ~ one second
-  CHECK(buf[0] == 0 && buf[1] == 0);
   CHECK(!c.set_option("palette", 7));
   CHECK_EQ(c.options().size(), 3u);
+}
+
+// Channel 1 playing an A: frequency value 1750, 131072 / (2048 - 1750) = 439.8 Hz,
+// half duty, full volume, both sides. The output's pitch, from its zero
+// crossings over a second, and its level.
+void test_tone() {
+  std::vector<u8> rom = make_rom(0x00, 0x00, kBlackScreen);
+  const std::vector<u8> code = {
+      0x3E, 0x80, 0xE0, 0x26,  // NR52: on
+      0x3E, 0x77, 0xE0, 0x24,  // NR50: full volume
+      0x3E, 0x11, 0xE0, 0x25,  // NR51: channel 1 left and right
+      0x3E, 0x80, 0xE0, 0x11,  // NR11: 50% duty
+      0x3E, 0xF0, 0xE0, 0x12,  // NR12: volume 15, no envelope
+      0x3E, 0xD6, 0xE0, 0x13,  // NR13: 1750 & $FF
+      0x3E, 0x86, 0xE0, 0x14,  // NR14: trigger, 1750 >> 8
+      0x18, 0xFE,
+  };
+  std::memcpy(&rom[0x150], code.data(), code.size());
+  GbConsole c;
+  std::string error;
+  CHECK(c.load(rom.data(), rom.size(), error));
+  for (int i = 0; i < 30; ++i) c.run_frame();  // (let the capacitor settle)
+  std::vector<s16> buf(48000 * 2);
+  c.drain_audio(buf.data(), buf.size() / 2);
+  for (int i = 0; i < 60; ++i) c.run_frame();
+  const size_t n = c.drain_audio(buf.data(), buf.size() / 2);
+  int crossings = 0, peak = 0;
+  for (size_t i = 1; i < n; ++i) {
+    crossings += (buf[i * 2 - 2] < 0) != (buf[i * 2] < 0);
+    peak = std::max(peak, std::abs(int(buf[i * 2])));
+    CHECK_EQ(buf[i * 2], buf[i * 2 + 1]);  // (the same on both sides)
+  }
+  const double hz = crossings / 2.0 * 48000.0 / double(n);
+  CHECK(hz > 436 && hz < 444);
+  CHECK(peak > 3000 && peak < 32767);
+  // Switched off: silence after the capacitor has drained.
+  rom[0x151] = 0x00;  // (NR52 written 0)
+  GbConsole off;
+  CHECK(off.load(rom.data(), rom.size(), error));
+  for (int i = 0; i < 60; ++i) off.run_frame();
+  off.drain_audio(buf.data(), buf.size() / 2);
+  off.run_frame();
+  const size_t m = off.drain_audio(buf.data(), buf.size() / 2);
+  bool quiet = m > 0;
+  for (size_t i = 0; i < m * 2; ++i) quiet = quiet && std::abs(int(buf[i])) < 64;
+  CHECK(quiet);
 }
 
 void test_controls_and_states() {
@@ -176,6 +223,7 @@ void test_refusals() {
 int main() {
   test_registry();
   test_picture_and_sound();
+  test_tone();
   test_controls_and_states();
   test_battery();
   test_refusals();

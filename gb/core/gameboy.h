@@ -11,6 +11,7 @@
 
 #include "common/archive.h"
 #include "common/types.h"
+#include "gb/core/apu.h"
 #include "gb/core/cartridge.h"
 #include "gb/core/ppu.h"
 #include "gb/core/sm83.h"
@@ -27,7 +28,7 @@ namespace emu::gb {
 // Here so far (M28-M29): the cartridge and its MBC, work and high RAM,
 // interrupts, the timer, the serial port (no partner: it shifts in 1s, and
 // what is sent is kept for tests), OAM DMA, the joypad, and the optional boot
-// ROM, and the PPU (M30). The sound registers are plain storage until M31.
+// ROM, the PPU (M30) and the APU (M31).
 class GameBoy final : public Sm83::Bus {
  public:
   static constexpr int kCyclesPerFrame = 70224 / 4;  // M-cycles: 154 lines x 456 dots
@@ -62,6 +63,7 @@ class GameBoy final : public Sm83::Bus {
   u8* wram() { return wram_.data(); }
   u8* hram() { return hram_.data(); }
   Ppu& ppu() { return ppu_; }
+  Apu& apu() { return apu_; }
   Cartridge& cartridge() { return cart_; }
   // Every byte sent through the serial port since power-on (test ROMs print there).
   const std::string& serial_output() const { return serial_out_; }
@@ -96,6 +98,7 @@ class GameBoy final : public Sm83::Bus {
   Sm83 cpu_;
   Timer timer_;
   Ppu ppu_;
+  Apu apu_;
   std::array<u8, 0x2000> wram_{};
   std::array<u8, 0x7F> hram_{};
   std::array<u8, 0x80> io_{};  // registers not modelled yet: stored, read back

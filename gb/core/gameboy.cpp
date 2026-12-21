@@ -30,14 +30,6 @@ constexpr u8 kIoReadMask[0x80] = {
 };
 }  // namespace
 
-// The DMG's I/O registers as the boot ROM leaves them (Pan Docs, "Power Up
-// Sequence"; mooneye's boot_hwio-dmgABCmgb). Bits that read as 1 come from
-// kIoReadMask; these are what is stored.
-constexpr std::pair<u8, u8> kPostBootIo[] = {
-    {0x10, 0x80}, {0x11, 0xBF}, {0x12, 0xF3}, {0x14, 0xBF}, {0x16, 0x3F}, {0x19, 0xBF}, {0x1A, 0x7F},
-    {0x1C, 0x9F}, {0x1E, 0xBF}, {0x23, 0xBF}, {0x24, 0x77}, {0x25, 0xF3}, {0x26, 0x81},
-  };
-
 bool GameBoy::load(const std::vector<u8>& rom, std::string& error) {
   if (!cart_.load(rom, error)) return false;
   power_on();
@@ -73,6 +65,7 @@ void GameBoy::power_on() {
   rumble_level_ = 0;
   boot_mapped_ = !boot_rom_.empty();
   ppu_.reset(!boot_mapped_);
+  apu_.reset();
   if (boot_mapped_) {  // the real thing: everything at zero, from $0000
     if_ = 0;
     timer_.reset(0);
@@ -94,7 +87,7 @@ void GameBoy::power_on() {
   timer_.reset(0xABC8);
   boot_vram();
   p1_ = 0x00;  // (the boot ROM leaves both groups selected: P1 reads $CF)
-  for (auto [reg, value] : kPostBootIo) io_[reg] = value;
+  apu_.post_boot();
 }
 
 // What the DMG boot ROM leaves in video RAM: the logo from the cartridge's
@@ -184,7 +177,10 @@ void GameBoy::tick() {
   // and div_timing together allow only this: DIV is read after the cycle's
   // count, the hand-over counter is $ABC8, and the shift leads bit 8 by 4.)
   const bool serial_clock_before = ((timer_.counter() + 4) >> 8) & 1;
+  const bool apu_clock_before = (timer_.counter() >> 12) & 1;  // DIV bit 4
   if (timer_.tick()) if_ |= TimerIrq;
+  if (apu_clock_before && !((timer_.counter() >> 12) & 1)) apu_.frame_sequencer_step();
+  apu_.tick();
   if ((sc_ & 0x81) == 0x81 && serial_clock_before && !(((timer_.counter() + 4) >> 8) & 1)) {
     sb_ = u8(sb_ << 1 | 1);  // (nothing connected: the line reads high)
     if (++serial_bits_ == 8) {
@@ -271,7 +267,9 @@ u8 GameBoy::read_io(u16 addr) {
     case 0xFF47: case 0xFF48: case 0xFF49: case 0xFF4A: case 0xFF4B:
       return ppu_.read(addr);
     case 0xFF46: return dma_reg_;
-    default: return u8(io_[addr & 0x7F] | kIoReadMask[addr & 0x7F]);
+    default:
+      if (addr >= 0xFF10 && addr < 0xFF40) return apu_.read(addr);
+      return u8(io_[addr & 0x7F] | kIoReadMask[addr & 0x7F]);
   }
 }
 
@@ -291,11 +289,25 @@ void GameBoy::write_io(u16 addr, u8 value) {
         serial_out_ += char(sb_);
       }
       break;
-    case 0xFF04: case 0xFF05: case 0xFF06: case 0xFF07: timer_.write(addr, value); break;
+    case 0xFF04: {  // (a DIV write that makes bit 4 fall steps the sound's frame sequencer)
+      const bool before = (timer_.counter() >> 12) & 1;
+      timer_.write(addr, value);
+      if (before) apu_.frame_sequencer_step();
+      break;
+    }
+    case 0xFF05: case 0xFF06: case 0xFF07: timer_.write(addr, value); break;
     case 0xFF0F: if_ = u8(value & 0x1F); break;
     case 0xFF40: case 0xFF41: case 0xFF42: case 0xFF43: case 0xFF44: case 0xFF45:
     case 0xFF47: case 0xFF48: case 0xFF49: case 0xFF4A: case 0xFF4B:
-      ppu_.write(addr, value);
+      if_ |= ppu_.write(addr, value);
+      break;
+    case 0xFF10: case 0xFF11: case 0xFF12: case 0xFF13: case 0xFF14: case 0xFF15: case 0xFF16: case 0xFF17:
+    case 0xFF18: case 0xFF19: case 0xFF1A: case 0xFF1B: case 0xFF1C: case 0xFF1D: case 0xFF1E: case 0xFF1F:
+    case 0xFF20: case 0xFF21: case 0xFF22: case 0xFF23: case 0xFF24: case 0xFF25: case 0xFF26: case 0xFF27:
+    case 0xFF28: case 0xFF29: case 0xFF2A: case 0xFF2B: case 0xFF2C: case 0xFF2D: case 0xFF2E: case 0xFF2F:
+    case 0xFF30: case 0xFF31: case 0xFF32: case 0xFF33: case 0xFF34: case 0xFF35: case 0xFF36: case 0xFF37:
+    case 0xFF38: case 0xFF39: case 0xFF3A: case 0xFF3B: case 0xFF3C: case 0xFF3D: case 0xFF3E: case 0xFF3F:
+      apu_.write(addr, value);
       break;
     case 0xFF46:
       dma_reg_ = value;
@@ -316,6 +328,7 @@ void GameBoy::serialize(Archive& ar) {
   cpu_.serialize(ar);
   timer_.serialize(ar);
   ppu_.serialize(ar);
+  apu_.serialize(ar);
   ar.io(wram_);
   ar.io(hram_);
   ar.io(io_);

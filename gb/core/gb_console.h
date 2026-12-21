@@ -11,13 +11,15 @@
 #include <vector>
 
 #include "common/console.h"
+#include "common/stereo_resampler.h"
 #include "gb/core/gameboy.h"
 
 namespace emu::gb {
 
 // The Game Boy as frontends see it (common/console.h): 160 x 144 square
 // pixels at 59.73 frames a second; one controller; the cartridge's battery
-// RAM (with the MBC3 clock's footer) as "<game>.sav"; save states.
+// RAM (with the MBC3 clock's footer) as "<game>.sav"; save states. Sound:
+// the APU's 131072 Hz resampled to 48 kHz.
 //
 // Options: the palette the four shades are shown in (green as the DMG's
 // screen, grey, or the Game Boy Pocket's), LCD ghosting (each frame blended
@@ -25,9 +27,8 @@ namespace emu::gb {
 // purpose for transparency), and whether to run the DMG boot ROM
 // (dmg_boot.bin from the firmware folder) for the logo.
 //
-// Sound comes in M31: until then the console produces silence at the right
-// rate. Game Boy Color games come in M32 (the ones that need a Color are
-// refused by name).
+// Game Boy Color games come in M32 (the ones that need a Color are refused
+// by name).
 class GbConsole final : public Console {
  public:
   static constexpr int kOutputHz = 48000;
@@ -42,8 +43,8 @@ class GbConsole final : public Console {
   double frame_rate() const override { return 4194304.0 / 70224.0; }
   VideoFrame video() const override;
   int audio_sample_rate() const override { return kOutputHz; }
-  size_t drain_audio(s16* dst, size_t max_frames) override;
-  void set_audio_rate_scale(double scale) override { rate_scale_ = scale; }
+  size_t drain_audio(s16* dst, size_t max_frames) override { return resampler_.read(dst, max_frames); }
+  void set_audio_rate_scale(double scale) override { resampler_.set_rate_scale(scale); }
   std::vector<PortDesc> ports() const override;
   void set_input(int port, const InputState& state) override;
   void save_state(std::vector<u8>& out) override;
@@ -78,8 +79,7 @@ class GbConsole final : public Console {
   bool fixed_clock_ = false;
   std::array<u32, 160 * 144> picture_{};
   std::array<u32, 160 * 144> previous_{};  // the last frame's colours, for ghosting
-  double rate_scale_ = 1.0;
-  double pending_samples_ = 0;  // silence owed (until M31)
+  StereoResampler resampler_;
 };
 
 }  // namespace emu::gb

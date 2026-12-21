@@ -144,7 +144,8 @@ its verdict (blargg's serial output, mooneye's registers), or it'll compare the
 screen with a reference screenshot (`--expect ref.png`).
 
 For the boot ROM test, put your own `dmg_boot.bin` in `gb/tests/firmware/`
-(optional).
+(optional). Your own games go in `gb/tests/roms/games/`
+(CMakeLists.txt names the ones it checks that is Pokémon Red and Link's Awakening)
 
 ### Determinism
 

@@ -41,16 +41,22 @@ class Ppu {
   u8 tick();
 
   u8 read(u16 addr) const;      // $FF40-$FF4B (not $FF46)
-  void write(u16 addr, u8 value);  // (a STAT write's interrupt is reported by the next tick)
+  // Returns the interrupts the write requests at once (Irq bits): switching
+  // the LCD on can raise LY = LYC; the DMG's STAT write bug.
+  u8 write(u16 addr, u8 value);
 
   // The CPU's view: blocked (reads $FF, writes ignored) while the PPU uses them.
   u8 cpu_read_vram(u16 addr) const { return vram_blocked() ? 0xFF : vram_[addr & 0x1FFF]; }
   void cpu_write_vram(u16 addr, u8 v) {
-    if (!vram_blocked()) vram_[addr & 0x1FFF] = v;
+    if (!((lcdc_ & 0x80) && mode_ == 3)) vram_[addr & 0x1FFF] = v;  // (writes lock later than reads)
   }
   u8 cpu_read_oam(u16 addr) const { return oam_blocked() ? 0xFF : oam_[addr & 0xFF]; }
+  // Writes reach OAM during the line's first M-cycle and between the scan's
+  // end (dot 80) and drawing (dot 84), when reads are already locked
+  // (lcdon_write_timing-GS).
   void cpu_write_oam(u16 addr, u8 v) {
-    if (!oam_blocked()) oam_[addr & 0xFF] = v;
+    const bool scanning = oam_lock_ && dot_ >= 4 && dot_ < 80;
+    if (!((lcdc_ & 0x80) && (mode_ == 3 || scanning))) oam_[addr & 0xFF] = v;
   }
   // OAM DMA and debuggers: no blocking.
   u8* vram() { return vram_.data(); }
@@ -62,6 +68,9 @@ class Ppu {
   const u8* frame() const { return frame_.data(); }
   u64 frames() const { return frame_count_; }  // finished frames (V-blank starts, or LCD-off frames)
   bool lcd_on() const { return lcdc_ & 0x80; }
+  // (debugging, tests) the last drawing period's length in dots, from mode 3's
+  // start to the last pixel.
+  int last_mode3_dots() const { return last_mode3_dots_; }
 
   void serialize(Archive& ar);
 
@@ -76,8 +85,8 @@ class Ppu {
     u8 pad;
   };
 
-  bool vram_blocked() const { return (lcdc_ & 0x80) && mode_ == 3; }
-  bool oam_blocked() const { return (lcdc_ & 0x80) && (mode_ == 2 || mode_ == 3) && !oam_free_; }
+  bool vram_blocked() const { return (lcdc_ & 0x80) && (mode_ == 3 || vram_lock_); }
+  bool oam_blocked() const { return (lcdc_ & 0x80) && (mode_ == 3 || oam_lock_); }
 
   void dot();
   void start_line();
@@ -89,7 +98,7 @@ class Ppu {
   void output_pixel();
   void end_line();
   void update_stat_line();
-  bool hblank_soon() const;
+
   u8 tile_byte(u8 tile, int row, bool high, bool use_8000) const;
 
   std::array<u8, 0x2000> vram_{};
@@ -105,7 +114,9 @@ class Ppu {
   bool stat_line_ = false;  // the OR of the enabled sources, last dot
   u8 irq_ = 0;       // requested during this tick
   bool irq_pending_ = false;  // a STAT write requested the interrupt
-  bool oam_free_ = false;  // (the first line after LCD on: no OAM scan, OAM accessible)
+  bool oam_free_ = false;  // (unused)
+  bool oam_lock_ = false;   // the OAM scan has OAM (from dot 0, before STAT shows mode 2)
+  bool vram_lock_ = false;  // drawing has VRAM (from dot 80, before STAT shows mode 3)
   bool first_line_ = false;
   bool skip_frame_ = false;  // the first frame after LCD on is not shown
   u16 dot_ = 0;      // 0-455 within the line
@@ -127,7 +138,8 @@ class Ppu {
   std::array<Pixel, 8> obj_fifo_{};  // obj_fifo_[i] mixes with the i-th next pixel
   u8 lx_ = 0;        // the next pixel's x on the screen
   u8 discard_ = 0;   // SCX & 7 pixels to drop at the line start
-  u8 hblank_delay_ = 0;  // > 0: the line is drawn, mode 0 comes in this many dots
+  bool drawing_ = false;  // mode 3's pipeline runs (until the 160th pixel; STAT shows mode 0 3 dots earlier)
+  u16 mode3_start_dot_ = 0, last_mode3_dots_ = 0;  // (not saved: debugging)
   u8 fetch_step_ = 0;  // 0-1 tile, 2-3 low, 4-5 high, 6 push
   u8 fetch_x_ = 0;     // tile column
   u8 fetch_tile_ = 0, fetch_low_ = 0, fetch_high_ = 0;
@@ -135,7 +147,10 @@ class Ppu {
   u8 initial_delay_ = 0;  // the thrown-away first fetch
   u8 sprite_step_ = 0;    // > 0: fetching sprite sprite_index_ (dots left)
   u8 sprite_index_ = 0;
-  bool sprite_wait_ = false;  // a sprite is due: waiting for the fetcher's tile
+  bool sprite_wait_ = false;  // a sprite is due
+  s16 last_sprite_column_ = -1;  // the tile column whose wait was paid
+  bool latency_stop_ = false;  // a sprite stop at the first pixel has added the pixel latency
+  u8 pad2_ = 0;
 };
 
 }  // namespace emu::gb

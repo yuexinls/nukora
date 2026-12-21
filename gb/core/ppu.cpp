@@ -18,16 +18,20 @@ constexpr int kMode2Visible = 4;
 constexpr int kMode3Start = kMode2Visible + 80;
 constexpr int kFirstFetchDots = 6;  // the line's first fetch, thrown away
 constexpr int kSpriteFetchDots = 6;
-// Pixels reach the LCD 3 dots after the FIFO's timing says (the best fit for
-// mealybug-tearoom's mid-line writes); STAT shows mode 0 4 dots after the last
-// pixel would have, and the mode-0 interrupt rises 4 dots before that
-// (intr_2_mode0_timing, intr_2_oam_ok_timing, intr_2_0_timing).
+// Pixels reach the LCD 3 dots after the FIFO's own timing says (the best fit
+// for mealybug-tearoom's mid-line writes). The mode-0 interrupt rises as the
+// last pixel leaves the FIFO; STAT shows mode 0 with the last pixel drawn
+// (intr_2_mode0_timing, intr_2_0_timing, the lcdon_timing table).
 constexpr int kPixelLatency = 3;
-constexpr int kHblankDelay = 4;
-// Switching the LCD on: line 0 starts at dot 4 (it is 452 dots long) and has
-// no OAM scan: STAT shows mode 0 until drawing starts at dot 80 (lcdon_timing).
-constexpr int kLcdOnDot = 4;
-constexpr int kFirstLineMode3 = 80;
+// Switching the LCD on: line 0 starts at dot 7 (so it is 449 dots long; the
+// test says "the PPU is late by 2 T-cycles") and has no OAM scan: STAT shows
+// mode 0, and OAM stays open, until drawing starts as on any line
+// (lcdon_timing-GS's whole table of LY, STAT, OAM and VRAM reads).
+constexpr int kLcdOnDot = 7;
+constexpr int kFirstLineMode3 = kMode3Start;
+// VRAM is locked from dot 80 (4 dots before STAT shows mode 3); OAM from the
+// line's dot 0 (4 dots before STAT shows mode 2) until mode 0.
+constexpr int kVramLockDot = 80;
 }  // namespace
 
 void Ppu::reset(bool post_boot) {
@@ -43,6 +47,7 @@ void Ppu::reset(bool post_boot) {
   lyc_flag_ = stat_line_ = false;
   irq_ = 0;
   irq_pending_ = false;
+  oam_lock_ = vram_lock_ = drawing_ = false;
   oam_free_ = first_line_ = skip_frame_ = false;
   dot_ = 0;
   frame_count_ = 0;
@@ -78,12 +83,13 @@ void Ppu::dot() {
     if (dot_ == 0) start_line();
     if (dot_ == kMode2Visible && !first_line_) mode_ = 2;
     const int mode3 = first_line_ ? kFirstLineMode3 : kMode3Start;
+    if (dot_ == kVramLockDot && !first_line_) vram_lock_ = true;
     if (dot_ >= kMode2Visible && dot_ < mode3) {
       if (!first_line_) oam_scan_step();
     } else if (dot_ == mode3) {
       start_mode3();
     }
-    if (mode_ == 3) mode3_dot();
+    if (drawing_) mode3_dot();
   } else if (ly_ == 144 && dot_ == 0) {
     mode_ = 1;
     irq_ |= IrqVBlank;
@@ -102,6 +108,7 @@ void Ppu::dot() {
 
 void Ppu::start_line() {
   mode_ = 0;  // (mode 2 shows from kMode2Visible)
+  oam_lock_ = !first_line_;
   if (ly_ == wy_) wy_hit_ = true;
   sprite_count_ = 0;
   window_drawn_ = false;
@@ -122,10 +129,13 @@ void Ppu::oam_scan_step() {
 
 void Ppu::start_mode3() {
   mode_ = 3;
+  drawing_ = true;
+  vram_lock_ = false;
+  oam_lock_ = false;
   bg_size_ = bg_head_ = 0;
   for (Pixel& p : obj_fifo_) p = {};
   lx_ = 0;
-  hblank_delay_ = 0;
+  mode3_start_dot_ = dot_;
   discard_ = u8(scx_ & 7);
   fetch_step_ = 0;
   fetch_x_ = 0;
@@ -134,13 +144,11 @@ void Ppu::start_mode3() {
   sprite_step_ = 0;
   sprite_wait_ = false;
   for (int i = 0; i < sprite_count_; ++i) sprites_[i].fetched = 0;
+  last_sprite_column_ = -1;
+  latency_stop_ = false;
 }
 
 void Ppu::mode3_dot() {
-  if (hblank_delay_) {  // the last pixel is out; STAT shows mode 0 a little later
-    if (--hblank_delay_ == 0) mode_ = 0;
-    return;
-  }
   if (sprite_step_) {
     fetch_sprite_step();
     return;
@@ -156,15 +164,33 @@ void Ppu::mode3_dot() {
       }
     }
   }
-  if (sprite_wait_) {
-    // The fetcher finishes its tile (and fills the FIFO) before the sprite's turn.
-    if (initial_delay_ || fetch_step_ < 6 || bg_size_ == 0) {
-      fetcher_step();
-      return;
+  if (sprite_wait_ && !initial_delay_ && bg_size_ == 0) fetcher_step();  // (the push and the stop share a dot)
+  if (sprite_wait_ && !initial_delay_ && bg_size_ != 0) {
+    // Pixels stop for the sprite: 6 dots to fetch it, and for the first
+    // sprite in a tile column the background fetcher first finishes that
+    // tile: 5 - ((X + SCX) mod 8) dots more, if positive (mooneye's
+    // intr_2_mode0_timing_sprites: every case of its table).
+    const Sprite& s = sprites_[sprite_index_];
+    const int column = (int(s.x) + (scx_ & 7)) >> 3;
+    int wait = 0;
+    if (column != last_sprite_column_) {
+      wait = 5 - ((s.x + scx_) & 7);
+      if (wait < 0) wait = 0;
+      last_sprite_column_ = column;
+    }
+    // (A stop at the line's first pixel does not overlap the pixel latency:
+    // the same table.)
+    if (lx_ == 0 && !latency_stop_) {
+      wait += kPixelLatency;
+      latency_stop_ = true;
     }
     sprite_wait_ = false;
-    sprite_step_ = kSpriteFetchDots;
+    sprite_step_ = u8(kSpriteFetchDots + wait);
     fetch_sprite_step();
+    return;
+  }
+  if (sprite_wait_) {  // (the line's first fetch is not done yet)
+    fetcher_step();
     return;
   }
   fetcher_step();
@@ -265,9 +291,10 @@ void Ppu::output_pixel() {
     shade = u8((pal >> (obj.color * 2)) & 3);
   }
   back_[ly_ * kWidth + lx_] = shade;
-  if (++lx_ == kWidth) {
-    hblank_delay_ = u8(kHblankDelay - kPixelLatency);
-    if (!hblank_delay_) mode_ = 0;
+  if (lx_ + 1 == kWidth) last_mode3_dots_ = u16(dot_ - mode3_start_dot_ + 1);
+  if (++lx_ == kWidth) {  // (the last pixel: mode 0; the mode-0 interrupt rose 3 dots ago)
+    mode_ = 0;
+    drawing_ = false;
   }
 }
 
@@ -285,14 +312,16 @@ void Ppu::end_line() {
   lyc_flag_ = false;
 }
 
-bool Ppu::hblank_soon() const { return mode_ == 3 && int(lx_) + kPixelLatency >= kWidth; }
+
 
 void Ppu::update_stat_line() {
   // While LY changes (the first M-cycle of a line) the comparison reads false.
   lyc_flag_ = ly_reg_ == lyc_ && !(dot_ < 4 && !first_line_);
   // (The mode-0 source rises with the last pixel, before STAT shows mode 0.)
-  const bool line = ((stat_ & 0x40) && lyc_flag_) || ((stat_ & 0x08) && (mode_ == 0 || hblank_delay_ || hblank_soon())) ||
+  const bool line = ((stat_ & 0x40) && lyc_flag_) ||
+                    ((stat_ & 0x08) && (mode_ == 0 || (drawing_ && lx_ + kPixelLatency >= kWidth))) ||
                     ((stat_ & 0x10) && mode_ == 1) || ((stat_ & 0x20) && mode_ == 2) ||
+                    // the mode-2 source rises with the line, before STAT shows it (line 144 too)
                     // the mode-2 source rises with the line, before STAT shows it (line 144 too)
                     ((stat_ & 0x20) && dot_ < kMode2Visible && ly_ <= 144 && !first_line_);
   if (line && !stat_line_) irq_ |= IrqStat;
@@ -316,7 +345,8 @@ u8 Ppu::read(u16 addr) const {
   }
 }
 
-void Ppu::write(u16 addr, u8 value) {
+u8 Ppu::write(u16 addr, u8 value) {
+  u8 requested = 0;
   switch (addr) {
     case 0xFF40: {
       const bool was_on = lcdc_ & 0x80;
@@ -325,25 +355,35 @@ void Ppu::write(u16 addr, u8 value) {
         ly_ = ly_reg_ = 0;
         dot_ = 0;
         mode_ = 0;
+        oam_lock_ = vram_lock_ = drawing_ = false;
         frame_.fill(0);
-        stat_line_ = false;
+        // The comparison stops with its result kept (stat_lyc_onoff); the
+        // STAT line keeps only that source.
+        stat_line_ = (stat_ & 0x40) && lyc_flag_;
       } else if (!was_on && (value & 0x80)) {  // on: line 0 without an OAM scan; the first frame not shown
         ly_ = ly_reg_ = 0;
         dot_ = kLcdOnDot;
         mode_ = 0;
+        oam_lock_ = vram_lock_ = drawing_ = false;
         first_line_ = true;
         oam_free_ = true;
         skip_frame_ = true;
         wy_hit_ = false;
         window_line_ = 0;
+        // The comparison runs again at once (LY 0 vs LYC): a rise requests
+        // the interrupt, reported by the next tick.
+        const u8 saved = irq_;
+        irq_ = 0;
         update_stat_line();
+        requested |= irq_;
+        irq_ = saved;
       }
       break;
     }
     case 0xFF41: {
       // The DMG's STAT write bug: for a moment every source is enabled, so a
       // write in H-blank, V-blank or with LY = LYC requests the interrupt.
-      if ((lcdc_ & 0x80) && !stat_line_ && (mode_ == 0 || mode_ == 1 || lyc_flag_)) irq_pending_ = true;
+      if ((lcdc_ & 0x80) && !stat_line_ && (mode_ == 0 || mode_ == 1 || lyc_flag_)) requested |= IrqStat;
       stat_ = u8(value & 0x78);
       break;
     }
@@ -357,6 +397,7 @@ void Ppu::write(u16 addr, u8 value) {
     case 0xFF4B: wx_ = value; break;
     default: break;
   }
+  return requested;
 }
 
 void Ppu::serialize(Archive& ar) {
@@ -381,6 +422,8 @@ void Ppu::serialize(Archive& ar) {
   ar.io(stat_line_);
   ar.io(irq_pending_);
   ar.io(oam_free_);
+  ar.io(oam_lock_);
+  ar.io(vram_lock_);
   ar.io(first_line_);
   ar.io(skip_frame_);
   ar.io(dot_);
@@ -396,7 +439,7 @@ void Ppu::serialize(Archive& ar) {
   ar.io(bg_head_);
   ar.io(obj_fifo_);
   ar.io(lx_);
-  ar.io(hblank_delay_);
+  ar.io(drawing_);
   ar.io(discard_);
   ar.io(fetch_step_);
   ar.io(fetch_x_);
@@ -408,6 +451,8 @@ void Ppu::serialize(Archive& ar) {
   ar.io(sprite_step_);
   ar.io(sprite_index_);
   ar.io(sprite_wait_);
+  ar.io(last_sprite_column_);
+  ar.io(latency_stop_);
 }
 
 }  // namespace emu::gb

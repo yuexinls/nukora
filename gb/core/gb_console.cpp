@@ -39,7 +39,7 @@ constexpr u32 kPalettes[3][4] = {
 
 }  // namespace
 
-GbConsole::GbConsole() : gb_(std::make_unique<GameBoy>()) {}
+GbConsole::GbConsole() : gb_(std::make_unique<GameBoy>()) { resampler_.configure(Apu::kSampleRate, kOutputHz); }
 
 const SystemInfo& GbConsole::system() const {
   static const SystemInfo info{"gb", "Game Boy", {"gb"}, 1.0};
@@ -67,7 +67,7 @@ bool GbConsole::load(const u8* data, size_t size, std::string& error) {
   loaded_ = true;
   picture_.fill(kPalettes[palette_][0]);
   previous_ = picture_;
-  pending_samples_ = 0;
+  resampler_.clear();
   return true;
 }
 
@@ -82,7 +82,9 @@ void GbConsole::run_frame() {
   gb_->cartridge().sync_save();  // (a .sav the frontend just loaded: take in its clock)
   gb_->run_frame();
   render();
-  pending_samples_ += kOutputHz / frame_rate() * rate_scale_;
+  std::vector<s16>& s = gb_->apu().samples();
+  resampler_.push(s.data(), s.size() / 2);
+  s.clear();
 }
 
 void GbConsole::render() {
@@ -100,14 +102,6 @@ void GbConsole::render() {
 }
 
 VideoFrame GbConsole::video() const { return {picture_.data(), 160, 144, 160, 160, 144}; }
-
-size_t GbConsole::drain_audio(s16* dst, size_t max_frames) {
-  const size_t n = std::min(max_frames, size_t(pending_samples_));
-  std::fill(dst, dst + n * 2, s16(0));
-  pending_samples_ -= double(n);
-  if (pending_samples_ > kOutputHz) pending_samples_ = 0;  // (nobody draining: drop)
-  return n;
-}
 
 std::vector<PortDesc> GbConsole::ports() const {
   // In GameBoy::Button bit order.
@@ -164,6 +158,8 @@ bool GbConsole::load_state(const std::vector<u8>& in) {
   save_state(backup);
   if (restore(in)) {
     render();
+    gb_->apu().samples().clear();
+    resampler_.clear();
     return true;
   }
   restore(backup);

@@ -7,7 +7,7 @@
 // Runs a Game Boy test ROM and reads its verdict.
 //
 //   gb_test_runner <rom> [--seconds N] [--quiet] [--expect ref.png] [--png out.png]
-//                  [--keys down,down,a]
+//                  [--keys down,down,a] [--crc HEX]
 //
 // blargg's ROMs print their results through the serial port and end with
 // "Passed" or "Failed" (cpu_instrs prints one line per sub-test, then
@@ -26,7 +26,9 @@
 // has executed LD B,B (dmg-acid2, mealybug-tearoom: the next finished frame)
 // or, for ROMs that never do, at the end of the given time. --png writes the
 // last frame. --keys presses buttons in turn (half a second apart, held for
-// 6 frames), for menus such as rtc3test's.
+// 6 frames), for menus such as rtc3test's. --crc: the verdict is the CRC-32 of
+// the screen's shades after the given time (a regression check for games,
+// whose right picture no test ROM states).
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -58,11 +60,14 @@ int main(int argc, char** argv) {
   bool quiet = false;
   std::string expect, png_out;
   std::vector<emu::u8> keys;
+  unsigned long want_crc = 0;
+  bool check_crc = false;
   for (int i = 2; i < argc; ++i) {
     if (std::strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) seconds = std::atof(argv[++i]);
     else if (std::strcmp(argv[i], "--quiet") == 0) quiet = true;
     else if (std::strcmp(argv[i], "--expect") == 0 && i + 1 < argc) expect = argv[++i];
     else if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) png_out = argv[++i];
+    else if (std::strcmp(argv[i], "--crc") == 0 && i + 1 < argc) want_crc = std::strtoul(argv[++i], nullptr, 16), check_crc = true;
     else if (std::strcmp(argv[i], "--keys") == 0 && i + 1 < argc) {
       std::string list = argv[++i];
       for (size_t at = 0; at <= list.size();) {
@@ -93,6 +98,27 @@ int main(int argc, char** argv) {
     return 2;
   }
   const int frames = int(seconds * 4194304.0 / 70224.0);
+  if (check_crc) {  // a game: the screen's CRC after the time (with --keys pressed on the way)
+    for (int f = 0; f < frames; ++f) {
+      emu::u8 held = 0;
+      for (size_t k = 0; k < keys.size(); ++k)
+        if (f >= 60 + int(k) * 60 && f < 66 + int(k) * 60) held = keys[k];
+      gb.set_buttons(held);
+      gb.run_frame();
+    }
+    emu::u32 crc = ~0u;
+    for (int i = 0; i < 160 * 144; ++i) {
+      crc ^= gb.ppu().frame()[i];
+      for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
+    }
+    crc = ~crc;
+    if (!png_out.empty()) {
+      const std::vector<emu::u32> px = screen(gb);
+      emu::frontend::write_png(png_out, px.data(), 160, 144);
+    }
+    std::printf("%s: screen CRC %08X%s\n", argv[1], crc, crc == want_crc ? " (as expected)" : "");
+    return crc == want_crc ? 0 : 1;
+  }
   if (!expect.empty()) {  // the screen decides
     std::vector<emu::u32> want;
     int w = 0, h = 0;
