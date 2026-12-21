@@ -52,9 +52,9 @@ class FramePacer {
 // or with no ticks at all, it steps half a period after the step was due.
 class SyncClock {
  public:
-  static constexpr u64 kSlackPercent = 2;
+  static constexpr u64 kSlackPerMille = 5;  // (above frames_for_vsync's 0.4%)
 
-  SyncClock(u64 period_ns, u64 now) : period_(period_ns + period_ns * kSlackPercent / 100), due_(now) {}
+  SyncClock(u64 period_ns, u64 now) : period_(period_ns + period_ns * kSlackPerMille / 1000), due_(now) {}
 
   // Right after a step: the latest time to wait for a tick.
   u64 deadline(u64 now) {

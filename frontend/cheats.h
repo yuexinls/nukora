@@ -15,6 +15,11 @@
 //  - SNES Game Genie: "XXXX-XXXX" (a read patch);
 //  - SNES Pro Action Replay: 8 hex digits, 24-bit address then value
 //    ("7E0DBF09"): a RAM write in work RAM, else a read patch;
+//  - Game Boy Game Genie: "XXX-XXX" or "XXX-XXX-XXX" (a read patch, the longer
+//    form with a compare);
+//  - Game Boy GameShark: 8 hex digits, type, value, address low, high
+//    ("010538D1"): a RAM write every frame, to the bank the game has in place
+//    (types 00, 01), a cartridge RAM bank (80-8F) or a Color work RAM bank (90-97);
 //  - raw "AAAA:VV" (hex, up to 24 bits): a RAM write where the console maps RAM, else a read
 //    patch; "AAAA?CC:VV" a read patch only while the byte there is CC.
 #include <string>
@@ -36,6 +41,8 @@ struct Cheat {
 // Decodes one Game Genie code (6 or 8 letters, any case) into a read patch.
 bool decode_game_genie(const std::string& code, Cheat& out);
 bool decode_snes_game_genie(const std::string& code, Cheat& out);
+bool decode_gb_game_genie(const std::string& code, Cheat& out);  // with or without the dashes
+bool decode_gameshark(const std::string& code, Cheat& out);
 
 // Parses a cheat entry for a system ("nes"...). `ram` lists the console's
 // mapped memory: raw codes inside it become RAM writes. False with `error`

@@ -9,10 +9,10 @@
 // clean power-on; the player's own battery save is neither read nor written
 // meanwhile; save states and cheats are refused; a replay ignores the
 // player's input; a changed input is caught at the next checkpoint; another
-// game's recording is refused. With an SNES game as argument (and the
+// game's recording is refused. With a game as argument (SNES, Game Boy...) (and the
 // firmware folder), the same round trip on it, threaded.
 //
-//   movie_test [snes_game [firmware_dir]]
+//   movie_test [game [firmware_dir]]
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
     CHECK(Movie::format_time(5025, 60.0988) == "1:23.612");
   }
 
-  const fs::path root = fs::temp_directory_path() / "nukora_movie_test";
+  const fs::path root = fs::temp_directory_path() / (argc > 1 ? "nukora_movie_test_" + fs::path(argv[1]).stem().string() : std::string("nukora_movie_test"));
   fs::remove_all(root);
   fs::create_directories(root);
   CoreRegistry registry;
@@ -188,7 +188,7 @@ int main(int argc, char** argv) {
     CHECK(slurp(sav) == own_save);
   }
 
-  if (argc > 1) {  // an SNES game, threaded (the interface's way)
+  if (argc > 1) {  // a real game, threaded (the interface's way)
     Session::Options opts;
     opts.data_dir = (root / "data2").string();
     opts.threaded = true;

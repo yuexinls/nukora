@@ -7,6 +7,7 @@
 // Cheats and mods: Game Genie decoding (a known code, and round trips through
 // an encoder written here), entry parsing, the NES's read hook, RAM cheats and
 // mods applied by a Session to a real game.
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 
@@ -91,6 +92,38 @@ int main(int argc, char** argv) {
     CHECK(out[1] == (Cheat{Cheat::Kind::ReadPatch, 0x0082D3, 0x00, -1}));
     CHECK(!parse_cheat("snes", "DG62-6DAD", wram, out, err) && err.find("Game Genie") != std::string::npos);
     CHECK(!parse_cheat("nes", "7E0DBF09", ram, out, err));  // (PAR is the SNES's)
+  }
+
+  {  // Game Boy: Game Genie (Pan Docs' letters, encoded here) and GameShark
+    s = 9;
+    for (int i = 0; i < 2000; ++i) {
+      s = s * 1103515245 + 12345;
+      const u32 addr = (s >> 8) & 0x7FFF;
+      const u8 val = static_cast<u8>(s >> 3), cmp = static_cast<u8>(s >> 20);
+      const u32 x = cmp ^ 0xBA, gi = ((x << 2) | (x >> 6)) & 0xFF;
+      char code[16];
+      std::snprintf(code, sizeof code, "%02X%X-%02X%X-%X8%X", val, (addr >> 8) & 0xF, addr & 0xFF, (addr >> 12) ^ 0xF, gi >> 4, gi & 0xF);
+      const std::string full = code;
+      CHECK(decode_gb_game_genie(full, c) && c.address == addr && c.value == val && c.compare == cmp);
+      CHECK(decode_gb_game_genie(full.substr(0, 7), c) && c.address == addr && c.value == val && c.compare == -1);
+    }
+    CHECK(!decode_gb_game_genie("00A-170", c));  // $8xxx and up is not the cartridge's ROM
+    CHECK(!decode_gb_game_genie("00A1-7BC", c) && !decode_gb_game_genie("00A-17BC49", c) && !decode_gb_game_genie("00A-17G", c));
+    const std::vector<MemoryRegion> mem = {{"wram_c000", "", nullptr, 0x1000, false, "", true, 0xC000}};
+    for (const char* sys : {"gb", "gbc"}) {
+      CHECK(parse_cheat(sys, "010938CD 00A-17B-C49 9305 0150:3E", mem, out, err) == false);  // (9305: not a code)
+      CHECK(parse_cheat(sys, "010938CD + 830112A0 + 930210D0 + 930310C0 + D123:07 + 0150:3E", mem, out, err));
+      CHECK(out.size() == 6);
+      CHECK(out[0] == (Cheat{Cheat::Kind::RamWrite, 0xCD38, 0x09, -1}));
+      CHECK(out[1] == (Cheat{Cheat::Kind::RamWrite, 0x83A012, 0x01, -1}));  // cartridge RAM bank 3
+      CHECK(out[2] == (Cheat{Cheat::Kind::RamWrite, 0x93D010, 0x02, -1}));  // work RAM bank 3
+      CHECK(out[3] == (Cheat{Cheat::Kind::RamWrite, 0xC010, 0x03, -1}));    // (below $D000: not banked)
+      CHECK(out[4] == (Cheat{Cheat::Kind::RamWrite, 0xD123, 0x07, -1}));
+      CHECK(out[5] == (Cheat{Cheat::Kind::ReadPatch, 0x0150, 0x3E, -1}));
+    }
+    CHECK(!parse_cheat("gb", "01093840", mem, out, err) && err.find("GameShark") != std::string::npos);  // $4038: ROM
+    CHECK(!parse_cheat("gb", "SXIOPO", mem, out, err));
+    CHECK(!parse_cheat("nes", "010938CD", ram, out, err));
   }
 
   if (argc < 2) return test_exit_code("cheats_test");

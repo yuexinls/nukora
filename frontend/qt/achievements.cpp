@@ -28,6 +28,8 @@ Achievements* self_of(rc_client_t* client) { return static_cast<Achievements*>(r
 int console_id(const QString& system) {
   if (system == "nes") return RC_CONSOLE_NINTENDO;
   if (system == "snes") return RC_CONSOLE_SUPER_NINTENDO;
+  if (system == "gb") return RC_CONSOLE_GAMEBOY;
+  if (system == "gbc") return RC_CONSOLE_GAMEBOY_COLOR;
   return 0;  // no achievements for this console (yet)
 }
 
@@ -273,7 +275,7 @@ void Achievements::startGame(const QString& system_id, const QString& path, bool
   if (!f.open(QIODevice::ReadOnly)) return setGame(false, QString());
   const QByteArray data = f.readAll();  // the file as it is: RetroAchievements identifies games by it
   nes_mirrors_ = system_id == "nes";
-  snes_map_ = system_id == "snes";
+  map_system_ = system_id == "snes" ? "snes" : system_id == "gb" ? "gb" : system_id == "gbc" ? "gbc" : "";
   regions_dirty_ = true;
   setGame(false, "Looking for achievements...");
   has_game_ = true;
@@ -317,6 +319,49 @@ void Achievements::reset() { rc_client_reset(client_); }
 
 void Achievements::idle() { rc_client_idle(client_); }
 
+// RetroAchievements' address maps (rcheevos, consoleinfo.c): the console's own
+// for the NES; for the SNES, work RAM from 0 and cartridge RAM from $020000;
+// for the Game Boys, the CPU's map with bank 0 of the cartridge RAM and bank 1
+// of the work RAM always in place, and the other banks above it, wherever the
+// game has them. (The cartridge's ROM is not given: it reads as 0.)
+std::vector<Achievements::Region> Achievements::memoryMap(const QString& system_id, const std::vector<MemoryRegion>& memory) {
+  std::vector<Region> out;
+  const bool snes = system_id == "snes", gbc = system_id == "gbc", gb = gbc || system_id == "gb";
+  auto add = [&](u32 address, const MemoryRegion& r, size_t from, size_t size) {
+    if (from < r.size) out.push_back({address, static_cast<u32>(std::min(size, r.size - from)), r.data + from});
+  };
+  for (const MemoryRegion& r : memory) {
+    if (!r.data) continue;
+    if (snes) {
+      if (r.id == "wram") add(0x000000, r, 0, r.size);
+      else if (r.id == "sram") add(0x020000, r, 0, 0x80000);
+    } else if (gb) {
+      if (r.id == "wram") {
+        add(0xC000, r, 0, 0x2000);
+        add(0xE000, r, 0, 0x1E00);                  // the echo
+        if (gbc) add(0x010000, r, 0x2000, 0x6000);  // banks 2-7
+      } else if (r.id == "sram") {
+        MemoryRegion ram = r;
+        ram.size -= ram.size % 0x200;  // (without the clock's footer)
+        add(0xA000, ram, 0, 0x2000);
+        add(0x016000, ram, 0x2000, 0x1E000);  // banks 1-15
+      } else if (r.id == "vram") {
+        add(0x8000, r, 0, 0x2000);
+      } else if (r.id == "oam") {
+        add(0xFE00, r, 0, 0xA0);
+      } else if (r.id == "io") {
+        add(0xFF00, r, 0, 0x80);
+        add(0xFFFF, r, 0x80, 1);
+      } else if (r.id == "hram") {
+        add(0xFF80, r, 0, 0x7F);
+      }
+    } else if (r.mapped) {
+      add(r.address, r, 0, r.size);
+    }
+  }
+  return out;
+}
+
 void Achievements::doFrame(Console& console) {
   if (!frames_on_) return;
   const std::vector<MemoryRegion> now = console.memory_regions();
@@ -326,21 +371,11 @@ void Achievements::doFrame(Console& console) {
   if (seen != seen_) regions_dirty_ = true;
   if (regions_dirty_.exchange(false)) {
     seen_ = std::move(seen);
-    regions_.clear();
+    regions_ = memoryMap(QString::fromLatin1(map_system_.load()), now);
     QString map;
-    for (const MemoryRegion& r : now) {
-      if (!r.data) continue;
-      // RetroAchievements' own address map: the console's for the NES; for the
-      // SNES, work RAM from 0 and cartridge RAM from $020000.
-      if (snes_map_) {
-        if (r.id == "wram") regions_.push_back({0x000000, static_cast<u32>(r.size), r.data});
-        else if (r.id == "sram") regions_.push_back({0x020000, static_cast<u32>(std::min<size_t>(r.size, 0x80000)), r.data});
-      } else if (r.mapped) {
-        regions_.push_back({r.address, static_cast<u32>(r.size), r.data});
-      }
-    }
     for (const Region& r : regions_) map += QString(" $%1-$%2").arg(r.address, 6, 16, QChar('0')).arg(r.address + r.size - 1, 6, 16, QChar('0'));
-    qInfo("achievements: memory for RetroAchievements:%s", qPrintable(map));
+    if (map != map_logged_) qInfo("achievements: memory for RetroAchievements:%s", qPrintable(map));
+    map_logged_ = map;  // (a Game Boy game switching banks moves regions, not the map)
   }
   rc_client_do_frame(client_);
 }

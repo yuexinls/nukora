@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "common/console.h"
 #include "common/archive.h"
 #include "common/types.h"
 #include "gb/core/apu.h"
@@ -83,6 +84,12 @@ class GameBoy final : public Sm83::Bus {
   // Every byte sent through the serial port since power-on (test ROMs print there).
   const std::string& serial_output() const { return serial_out_; }
 
+  // Game Genie style cheats on the CPU's cartridge ROM reads ($0000-$7FFF); see
+  // Console::set_read_patches. (Not part of the machine: not in states.)
+  void set_read_patches(std::vector<Console::ReadPatch> patches) { patches_ = std::move(patches); }
+  // The work RAM bank at $D000 now (1-7; always 1 on the DMG).
+  int wram_bank() const { return svbk_ ? svbk_ : 1; }
+
   u8 peek(u16 addr);  // a CPU read without the cycle (debugging, tests)
 
   void serialize(Archive& ar);
@@ -121,6 +128,7 @@ class GameBoy final : public Sm83::Bus {
   Timer timer_;
   Ppu ppu_;
   Apu apu_;
+  std::vector<Console::ReadPatch> patches_;
   std::array<u8, 0x8000> wram_{};  // (the DMG uses banks 0 and 1)
   std::array<u8, 0x7F> hram_{};
   std::array<u8, 0x80> io_{};  // registers not modelled yet: stored, read back

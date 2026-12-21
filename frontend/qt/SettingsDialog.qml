@@ -187,9 +187,9 @@ Dialog {
                         id: controller
                         objectName: "controllerChoice"
                         visible: !allButtons.checked
-                        model: [qsTr("NES controller"), qsTr("SNES controller")]
+                        model: [qsTr("NES controller"), qsTr("SNES controller"), qsTr("Game Boy")]
                         // (The controller of the game being played, at first.)
-                        currentIndex: dialog.backend.systemId === "snes" ? 1 : 0
+                        currentIndex: dialog.backend.systemId === "snes" ? 1 : dialog.backend.systemId.startsWith("gb") ? 2 : 0
                         onActivated: dialog.backend.cancelCapture()
                     }
                     ToolButton { id: allButtons; objectName: "allButtons"; text: qsTr("All buttons"); checkable: true }
@@ -200,7 +200,7 @@ Dialog {
                     Layout.alignment: Qt.AlignHCenter
                     backend: dialog.backend
                     pad: device.currentIndex === 1
-                    system: controller.currentIndex === 1 ? "snes" : "nes"
+                    system: ["nes", "snes", "gb"][controller.currentIndex]
                 }
                 ListView {
                     id: roles

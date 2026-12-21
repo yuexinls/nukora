@@ -505,6 +505,10 @@ if(EXISTS "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" AND EXISTS "${NUKORA_GB_LINKS_AWA
            --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --seconds 30 --crc D9882B30)
 endif()
 
+# ---- speed (not a test: run it by hand on a game, in Release) ----
+add_executable(core_bench tools/core_bench.cpp)
+target_link_libraries(core_bench PRIVATE frontend_lib)
+
 # ---- determinism and input recordings (the speedrun groundwork) ----
 # Each game here (whichever are present) is run three times and compared state by state.
 set(NUKORA_DETERMINISM_GAMES "")
@@ -543,6 +547,9 @@ if(EXISTS "${NUKORA_TMZ}")  # (an SNES game with a clock and battery RAM, thread
   add_test(NAME movie_test COMMAND movie_test "${NUKORA_TMZ}" "${NUKORA_SNES_FIRMWARE}")
 else()
   add_test(NAME movie_test COMMAND movie_test)
+endif()
+if(EXISTS "${NUKORA_GB_POKEMON_CRYSTAL}")  # (a cartridge clock, a battery, double speed)
+  add_test(NAME gb_movie_test COMMAND movie_test "${NUKORA_GB_POKEMON_CRYSTAL}")
 endif()
 # gilyon's cputest (github.com/gilyon/snes-tests releases): cputest/cputest-basic.sfc, cputest-full.sfc
 foreach(rom basic full)

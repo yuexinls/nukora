@@ -160,6 +160,12 @@ replays through the session. A struct saved whole into a state must have no
 padding (see `common/archive.h`): `tools/check_state_padding.py` checks this
 from the compiler's layouts and runs as a test where clang++ is installed.
 
+### Speed
+
+`core_bench <rom> [<rom>...]` runs games without displaying a window or timing,
+outputting the speed of each core relative to that of the actual console. Build
+this in Release.
+
 ### Tools
 
 - `snes_spc_play music.spc [seconds] [out.wav]` (an `.spc` file, or a ROM,

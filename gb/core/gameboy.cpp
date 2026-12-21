@@ -302,7 +302,11 @@ u8 GameBoy::read(u16 addr) {
     const int bus = bus_of(addr);
     if (bus && bus == bus_of(dma_src_ >= 0xE000 ? u16(dma_src_ - 0x2000) : dma_src_)) return dma_value_;
   }
-  return peek(addr);
+  const u8 value = peek(addr);
+  if (!patches_.empty() && addr < 0x8000 && !boot_mapped_)
+    for (const Console::ReadPatch& p : patches_)
+      if (p.address == addr && (p.compare < 0 || p.compare == value)) return p.value;
+  return value;
 }
 
 void GameBoy::write(u16 addr, u8 value) {

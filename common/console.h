@@ -91,7 +91,8 @@ struct MemoryRegion {
   size_t size = 0;
   bool persistent = false;   // battery-backed: survives power-off
   std::string file_ext;      // for persistent regions: "sav", "eep"...
-  bool mapped = false;       // visible to the console's CPU at `address`
+  bool mapped = false;       // visible to the console's CPU at `address` (cheats write there; a
+                             // banked window's `data` may move from one frame to the next)
   u32 address = 0;
 };
 

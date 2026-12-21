@@ -48,7 +48,7 @@ qt_add_qml_module(nukora_qt_ui
   RESOURCE_PREFIX /qt/qml
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nukora
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
-  RESOURCES icons/nukora.png art/nes-controller.svg art/snes-controller.svg
+  RESOURCES icons/nukora.png art/nes-controller.svg art/snes-controller.svg art/gameboy.svg
   QML_FILES Main.qml LibraryPage.qml SettingsDialog.qml ControllerMap.qml AchievementCard.qml ScreenshotsPage.qml CreditsDialog.qml CheatsDialog.qml ModsDialog.qml AchievementsDialog.qml
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h

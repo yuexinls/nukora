@@ -94,6 +94,27 @@ int main(int argc, char** argv) {
   a.setTransport([&](const QString& u, const QByteArray& p, const QString& t, Achievements::Done d) { server(u, p, t, d); });
   QSignalSpy failed(&a, &Achievements::loginFailed), tokens(&a, &Achievements::tokenChanged), unlocks(&a, &Achievements::unlocked);
 
+  {  // RetroAchievements' address map for the Game Boys (rcheevos' consoleinfo.c)
+    std::vector<u8> wram(0x8000), sram(0x8000 + 48), vram(0x4000), oam(0xA0), hram(0x7F), io(0x81);
+    wram[0x1234] = 1, wram[0x3010] = 2, sram[0x0005] = 3, sram[0x4005] = 4, vram[0x10] = 5, oam[4] = 6, hram[2] = 7, io[0x44] = 8, io[0x80] = 9;
+    const std::vector<MemoryRegion> mem = {
+        {"wram", "", wram.data(), wram.size(), false, "", false, 0},   {"wram_d000", "", &wram[0x3000], 0x1000, false, "", true, 0xD000},
+        {"hram", "", hram.data(), hram.size(), false, "", true, 0xFF80}, {"vram", "", vram.data(), vram.size(), false, "", false, 0},
+        {"oam", "", oam.data(), oam.size(), false, "", false, 0},       {"io", "", io.data(), io.size(), false, "", false, 0},
+        {"sram", "", sram.data(), sram.size(), true, "sav", false, 0}};
+    auto at = [&](const char* sys, u32 address) {
+      int v = -1, hits = 0;
+      for (const auto& r : Achievements::memoryMap(sys, mem))
+        if (address >= r.address && address - r.address < r.size) v = r.data[address - r.address], ++hits;
+      return hits <= 1 ? v : -2;  // (never two places for one address)
+    };
+    CHECK(at("gbc", 0xD234) == 1 && at("gbc", 0xF234) == 1);   // bank 1 and its echo, whatever bank the game has
+    CHECK(at("gbc", 0x011010) == 2 && at("gb", 0x011010) == -1);  // bank 3 (Color only)
+    CHECK(at("gbc", 0xA005) == 3 && at("gb", 0x018005) == 4);  // cartridge RAM bank 0, then bank 2
+    CHECK(at("gb", 0x01BFFF) == 0 && at("gb", 0x01C000) == -1);  // (the clock's footer is not RAM)
+    CHECK(at("gb", 0x8010) == 5 && at("gb", 0xFE04) == 6 && at("gb", 0xFF82) == 7 && at("gb", 0xFF44) == 8 && at("gb", 0xFFFF) == 9);
+  }
+
   // Sign-in: a wrong password, then the right one; the token is what is kept.
   a.login("Tester", "wrong");
   CHECK(wait_for([&] { return failed.count() == 1; }));

@@ -50,7 +50,7 @@ void test_sync_clock() {
   for (const double ticks : {5.0, 20.0, 30.0, 45.0, 50.0, 55.0, 58.0}) {
     const SyncRun slow = sync_run(59.7275, ticks);
     CHECK(slow.own > 0);
-    CHECK(slow.rate > 58.5 && slow.rate < 60.1);
+    CHECK(slow.rate > 59.4 && slow.rate < 60.1);
   }
 }
 

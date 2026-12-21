@@ -6,6 +6,7 @@
 
 #include "gb/core/gb_console.h"
 
+#include <string>
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
@@ -100,6 +101,8 @@ void GbConsole::run_frame() {
   if (!loaded_) return;
   gb_->cartridge().sync_save();  // (a .sav the frontend just loaded: take in its clock)
   gb_->run_frame();
+  for (u16 i = 0; i < 0x80; ++i) io_view_[i] = gb_->peek(u16(0xFF00 + i));
+  io_view_[0x80] = gb_->peek(0xFFFF);
   render();
   std::vector<s16>& s = gb_->apu().samples();
   resampler_.push(s.data(), s.size() / 2);
@@ -210,13 +213,34 @@ bool GbConsole::load_state(const std::vector<u8>& in) {
 std::vector<MemoryRegion> GbConsole::memory_regions() {
   std::vector<MemoryRegion> out;
   if (!loaded_) return out;
-  out.push_back({"wram", "Work RAM", gb_->wram(), gb_->model() == GameBoy::Model::Cgb ? 0x8000u : 0x2000u, false, "", true, 0xC000});
+  const bool cgb = gb_->model() == GameBoy::Model::Cgb;
+  u8* wram = gb_->wram();
+  out.push_back({"wram", "Work RAM", wram, cgb ? 0x8000u : 0x2000u, false, "", false, 0});
+  out.push_back({"wram_c000", "Work RAM (fixed)", wram, 0x1000, false, "", true, 0xC000});
+  out.push_back({"wram_d000", "Work RAM (current bank)", wram + gb_->wram_bank() * 0x1000, 0x1000, false, "", true, 0xD000});
+  if (cgb)
+    for (u32 b = 1; b < 8; ++b)
+      out.push_back({"wram_bank" + std::to_string(b), "Work RAM bank " + std::to_string(b), wram + b * 0x1000, 0x1000,
+                     false, "", true, (0x90 + b) << 16 | 0xD000});
   out.push_back({"hram", "High RAM", gb_->hram(), 0x7F, false, "", true, 0xFF80});
+  out.push_back({"vram", "Video RAM", gb_->ppu().vram(), cgb ? 0x4000u : 0x2000u, false, "", false, 0});
+  out.push_back({"oam", "Sprite memory", gb_->ppu().oam(), 0xA0, false, "", false, 0});
+  out.push_back({"io", "Hardware registers (a copy)", io_view_.data(), io_view_.size(), false, "", false, 0});
   Cartridge& cart = gb_->cartridge();
   if (cart.save_size()) {
     const bool battery = cart.has_battery();
     out.push_back({"sram", battery ? "Cartridge RAM (battery)" : "Cartridge RAM", cart.save_data(),
-                   battery ? cart.save_size() : cart.ram_size(), battery, battery ? "sav" : "", false, 0xA000});
+                   battery ? cart.save_size() : cart.ram_size(), battery, battery ? "sav" : "", false, 0});
+  }
+  if (const size_t ram = cart.ram_size()) {
+    const size_t at = cart.ram_bank_offset();
+    if (at < ram)
+      out.push_back({"sram_a000", "Cartridge RAM (current bank)", cart.save_data() + at, std::min<size_t>(0x2000, ram - at),
+                     false, "", true, 0xA000});
+    for (u32 b = 0; b < 16 && b * 0x2000 < ram; ++b)
+      out.push_back({"sram_bank" + std::to_string(b), "Cartridge RAM bank " + std::to_string(b),
+                     cart.save_data() + b * 0x2000, std::min<size_t>(0x2000, ram - b * 0x2000), false, "", true,
+                     (0x80 + b) << 16 | 0xA000});
   }
   return out;
 }

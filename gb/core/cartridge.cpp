@@ -167,6 +167,21 @@ void Cartridge::write_rom(u16 addr, u8 value) {
   }
 }
 
+size_t Cartridge::ram_bank_offset() const {
+  if (ram_size_ == 0) return 0;
+  size_t bank = 0;
+  switch (mbc_) {
+    case Mbc::None: case Mbc::Mbc2: break;
+    case Mbc::Mbc1: bank = mode_ ? ram_bank_ : 0; break;
+    case Mbc::Mbc3:
+      if (ram_bank_ > (mbc30_ ? 7 : 3)) return ram_size_;
+      bank = ram_bank_;
+      break;
+    case Mbc::Mbc5: bank = rumble_ ? (ram_bank_ & 0x07) : ram_bank_; break;
+  }
+  return (bank * 0x2000) % ram_size_;
+}
+
 u8 Cartridge::read_ram(u16 addr) const {
   if (!ram_enabled()) return 0xFF;
   switch (mbc_) {

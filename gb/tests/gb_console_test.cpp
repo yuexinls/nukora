@@ -295,6 +295,64 @@ void test_refusals() {
   CHECK(c.load(rom.data(), rom.size(), error));
 }
 
+const MemoryRegion* region(const std::vector<MemoryRegion>& all, const std::string& id) {
+  for (const MemoryRegion& r : all)
+    if (r.id == id) return &r;
+  return nullptr;
+}
+
+// What cheats and achievements see: the banked windows follow the game, single
+// banks have their own addresses, nothing mapped overlaps; and Game Genie patches.
+void test_memory_and_patches() {
+  GbConsole c(true);
+  std::string error;
+  std::vector<u8> rom = black_rom(0x1B, 0x03, 0x80);  // MBC5 + RAM (4 banks) + battery, Color
+  CHECK(c.load(rom.data(), rom.size(), error));
+  gb::GameBoy& gb = c.gameboy();
+  gb.write(0xFF70, 3);  // work RAM bank 3
+  gb.write(0xD010, 0x33);
+  gb.write(0x0000, 0x0A);  // cartridge RAM on, bank 2
+  gb.write(0x4000, 2);
+  gb.write(0xA010, 0x22);
+  auto all = c.memory_regions();
+  CHECK_EQ(region(all, "wram_d000")->data[0x10], 0x33);
+  CHECK_EQ(region(all, "wram_bank3")->data[0x10], 0x33);
+  CHECK_EQ(region(all, "wram")->data[0x3010], 0x33);
+  CHECK_EQ(region(all, "sram_a000")->data[0x10], 0x22);
+  CHECK_EQ(region(all, "sram_bank2")->data[0x10], 0x22);
+  CHECK_EQ(region(all, "sram")->data[0x4010], 0x22);
+  gb.write(0xFF70, 1);
+  gb.write(0x4000, 0);
+  all = c.memory_regions();
+  CHECK(region(all, "wram_d000")->data == region(all, "wram_bank1")->data);
+  CHECK(region(all, "sram_a000")->data == region(all, "sram_bank0")->data);
+  for (const MemoryRegion& a : all)
+    for (const MemoryRegion& b : all)
+      if (&a != &b && a.mapped && b.mapped) CHECK(a.address + a.size <= b.address || b.address + b.size <= a.address);
+  c.run_frame();
+  CHECK_EQ(region(c.memory_regions(), "io")->data[0x40], 0x91);  // LCDC, as the game set it
+
+  // A clock register in the cartridge RAM's window: no RAM there for a cheat to hit.
+  GbConsole clock;
+  const std::vector<u8> rtc = black_rom(0x10, 0x03);
+  CHECK(clock.load(rtc.data(), rtc.size(), error));
+  clock.gameboy().write(0x4000, 0x08);
+  CHECK(region(clock.memory_regions(), "sram_a000") == nullptr);
+
+  // Read patches: the cartridge's ROM only, the compare honoured, gone with a new game.
+  const u8 real = gb.read(0x0150);
+  CHECK(c.set_read_patches({{0x0150, u8(real + 1), -1}, {0xC000, 0x77, -1}}));
+  gb.write(0xC000, 1);
+  CHECK_EQ(gb.read(0x0150), u8(real + 1));
+  CHECK_EQ(gb.read(0xC000), 1);
+  CHECK(c.set_read_patches({{0x0150, 0x99, real ^ 1}}));
+  CHECK_EQ(gb.read(0x0150), real);
+  CHECK(c.set_read_patches({{0x0150, 0x99, real}}));
+  CHECK_EQ(gb.read(0x0150), 0x99);
+  CHECK(c.load(rom.data(), rom.size(), error));
+  CHECK_EQ(c.gameboy().read(0x0150), real);
+}
+
 }  // namespace
 
 int main() {
@@ -305,5 +363,6 @@ int main() {
   test_controls_and_states();
   test_battery();
   test_refusals();
+  test_memory_and_patches();
   return test_exit_code("gb_console_test");
 }

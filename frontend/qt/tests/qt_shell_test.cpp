@@ -324,6 +324,14 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
       QTest::qWait(300);
       window->grabWindow().save("/tmp/ctl_snes.png");
       backend.cancelCapture();
+      choice->setProperty("currentIndex", 2);
+      CHECK(wait_for([&] {
+        return drawing->property("source").toString().endsWith("gameboy.svg") && drawing->property("status").toInt() == 1;
+      }));
+      backend.startCapture(static_cast<int>(emu::Role::Select), false);
+      QTest::qWait(300);
+      window->grabWindow().save("/tmp/ctl_gb.png");
+      backend.cancelCapture();
       choice->setProperty("currentIndex", 0);
     }
   }
@@ -338,6 +346,8 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
       auto* snes_line = window->findChild<QObject*>("snesControllerCredit");
       CHECK(snes_line && snes_line->property("text").toString().contains("DhulKarnain") &&
             snes_line->property("text").toString().contains("Drilnoth") && snes_line->property("text").toString().contains("CC0"));
+      auto* gb_line = window->findChild<QObject*>("gameBoyCredit");
+      CHECK(gb_line && gb_line->property("text").toString().contains("vorre") && gb_line->property("text").toString().contains("CC0"));
       QTest::qWait(300);
       window->grabWindow().save("/tmp/credits.png");
       QMetaObject::invokeMethod(credits, "close");

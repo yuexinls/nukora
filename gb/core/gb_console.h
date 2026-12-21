@@ -54,7 +54,16 @@ class GbConsole final : public Console {
   // "wram" (8 KiB at $C000), "hram" (127 bytes at $FF80), "sram" (the
   // cartridge's RAM; persistent as "<game>.sav" with a battery, with the
   // clock's 48 bytes after it on MBC3 clock carts).
+  // Whole memories (wram, vram, oam, hram, io, sram), and what the CPU sees
+  // through its banked windows now (wram_d000, sram_a000: cheats write there;
+  // their `data` moves as the game switches banks, so ask again each frame).
+  // Single banks are mapped above the CPU's 64 KB, as GameShark codes name
+  // them: $80-$8F + A000 for cartridge RAM, $91-$97 + D000 for work RAM.
   std::vector<MemoryRegion> memory_regions() override;
+  bool set_read_patches(const std::vector<ReadPatch>& patches) override {
+    gb_->set_read_patches(patches);
+    return true;
+  }
   std::vector<OptionDesc> options() const override;
   bool set_option(const std::string& id, int choice) override;
   void set_firmware_dir(const std::string& dir) override { firmware_dir_ = dir; }
@@ -87,6 +96,9 @@ class GbConsole final : public Console {
   std::array<u32, 160 * 144> picture_{};
   std::array<u32, 160 * 144> previous_{};  // the last frame's colours as drawn (not blended), for ghosting
   StereoResampler resampler_;
+  // $FF00-$FF7F and $FFFF as the CPU would read them, taken after each frame
+  // (the registers live all over the core): achievements look at some.
+  std::array<u8, 0x81> io_view_{};
 };
 
 }  // namespace emu::gb

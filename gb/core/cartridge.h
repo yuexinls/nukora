@@ -70,6 +70,9 @@ class Cartridge {
   u8* save_data() { return save_.data(); }
   size_t save_size() const { return save_.size(); }
   size_t ram_size() const { return ram_size_; }
+  // Where in save_data() the RAM bank at $A000 starts now; ram_size() if none
+  // is there (no RAM, or a clock register selected).
+  size_t ram_bank_offset() const;
   // The host's time (Unix seconds) at power-on; the clock's footer counts on
   // from it in emulated seconds. Call before the frontend fills save_data().
   void set_host_time(s64 now);
