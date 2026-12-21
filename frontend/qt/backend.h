@@ -78,6 +78,8 @@ class Backend : public QObject {
   Q_PROPERTY(bool gbBootRom READ gbBootRom WRITE setGbBootRom NOTIFY gbBootRomChanged)
   Q_PROPERTY(bool gbColorCorrection READ gbColorCorrection WRITE setGbColorCorrection NOTIFY gbColorCorrectionChanged)
   Q_PROPERTY(bool gbColorize READ gbColorize WRITE setGbColorize NOTIFY gbColorizeChanged)
+  // Game Boy sound: clean (default) or with the hardware's clicks.
+  Q_PROPERTY(bool gbHardwareClicks READ gbHardwareClicks WRITE setGbHardwareClicks NOTIFY gbHardwareClicksChanged)
   // F12 saves the picture at the size the screen shows it (scaling, TV shape
   // and smoothing as shown) instead of the console's own size. On by default.
   Q_PROPERTY(bool screenshotsAsShown READ screenshotsAsShown WRITE setScreenshotsAsShown NOTIFY screenshotsAsShownChanged)
@@ -147,6 +149,8 @@ class Backend : public QObject {
   void setGbColorCorrection(bool on);
   bool gbColorize() const { return session_.core_option("colorize", 0) == 1; }
   void setGbColorize(bool on);
+  bool gbHardwareClicks() const { return session_.core_option("sound", 0) == 1; }
+  void setGbHardwareClicks(bool on);
   bool screenshotsAsShown() const { return screenshots_as_shown_; }
   void setScreenshotsAsShown(bool on);
   // The game picture's size on screen in device pixels, and its filtering
@@ -233,6 +237,7 @@ class Backend : public QObject {
   void gbBootRomChanged();
   void gbColorCorrectionChanged();
   void gbColorizeChanged();
+  void gbHardwareClicksChanged();
   void screenshotsAsShownChanged();
   void fastForwardChanged();
   void slotChanged();

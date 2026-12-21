@@ -449,8 +449,11 @@ void GameBoy::write_io(u16 addr, u8 value) {
     case 0xFF54: hdma_dst_ = u16((hdma_dst_ & 0x1F00) | (value & 0xF0)); break;
     case 0xFF55:
       if (!cgb_mode()) break;
-      if (hdma_active_ && !(value & 0x80)) {  // stops an H-blank DMA (the count is kept)
+      if (hdma_active_ && !(value & 0x80)) {
+        // Stops an H-blank DMA; the written length replaces the count (SameSuite
+        // hdma_lcd_off / hdma_mode0: writing 0 then reads $80).
         hdma_active_ = false;
+        hdma_blocks_ = value & 0x7F;
         break;
       }
       hdma_blocks_ = value & 0x7F;

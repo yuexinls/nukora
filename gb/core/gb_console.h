@@ -78,6 +78,7 @@ class GbConsole final : public Console {
   int boot_choice_ = 0; // 0 skip, 1 run the boot ROM if present
   int correction_ = 1;  // colour correction: 0 raw, 1 as the screen showed them
   int colorize_ = 0;    // DMG games on CGB hardware with cgb_boot.bin's palettes
+  int sound_ = 0;       // 0 clean, 1 as the hardware's DACs (clicks)
   bool color_ = false;  // the "gbc" system
   std::vector<u8> read_firmware(const char* name) const;
   std::string firmware_dir_;

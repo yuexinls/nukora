@@ -35,6 +35,12 @@ class Apu {
   static constexpr int kSampleRate = 4194304 / 32;
 
   void set_cgb(bool on) { cgb_ = on; }  // the CGB's differences (before reset)
+  // The output: as the hardware's DACs (each channel's DC moves with its
+  // volume and on/off, so notes start with a thump the output capacitor then
+  // takes away), or "clean": each playing channel centred on zero, so
+  // volume changes, envelopes and DACs switching make no clicks. A setting,
+  // not state (the registers and PCM12/34 are the same either way).
+  void set_clean_output(bool on) { clean_ = on; }
   void reset();                  // power-on: everything off
   void post_boot();              // the DMG boot ROM's hand-over (its "ding" over: channel 1 on, silent)
   void tick();                   // one M-cycle
@@ -108,6 +114,7 @@ class Apu {
   Noise noise_;
   u8 nr50_ = 0, nr51_ = 0;
   bool cgb_ = false;
+  bool clean_ = true;   // (not saved: a setting)
   u8 pcm_[2] = {};  // PCM12, PCM34: the channels' digital outputs (CGB)
   // Output
   s32 acc_l_ = 0, acc_r_ = 0;

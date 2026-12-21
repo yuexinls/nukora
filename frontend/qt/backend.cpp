@@ -389,6 +389,12 @@ void Backend::setGbColorCorrection(bool on) {
   emit gbColorCorrectionChanged();
 }
 
+void Backend::setGbHardwareClicks(bool on) {
+  if (on == gbHardwareClicks()) return;
+  session_.set_core_option("sound", on ? 1 : 0);
+  emit gbHardwareClicksChanged();
+}
+
 void Backend::setGbColorize(bool on) {
   if (on == gbColorize()) return;
   session_.set_core_option("colorize", on ? 1 : 0);

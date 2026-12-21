@@ -135,6 +135,15 @@ Dialog {
                     checked: found && dialog.backend.gbColorize
                     onToggled: dialog.backend.gbColorize = checked
                 }
+                CheckBox {
+                    objectName: "gbHardwareClicks"
+                    text: qsTr("Game Boy sound: keep the hardware's clicks")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("The real console's sound circuit shifts with each channel's volume, so notes start with a faint click or thump. Off (the default): the same music without them.")
+                    checked: dialog.backend.gbHardwareClicks
+                    onToggled: dialog.backend.gbHardwareClicks = checked
+                }
                 Item { Layout.fillHeight: true }
             }
 

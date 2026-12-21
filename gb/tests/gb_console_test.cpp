@@ -142,7 +142,7 @@ void test_picture_and_sound() {
   got = c.drain_audio(buf.data(), buf.size() / 2);
   CHECK(got > 48000 - 900 && got < 48000 + 900);  // ~ one second
   CHECK(!c.set_option("palette", 7));
-  CHECK_EQ(c.options().size(), 5u);
+  CHECK_EQ(c.options().size(), 6u);
 }
 
 // Channel 1 playing an A: frequency value 1750, 131072 / (2048 - 1750) = 439.8 Hz,

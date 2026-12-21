@@ -339,7 +339,9 @@ if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
     string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
     add_test(NAME gb_cgb_mooneye_${name} COMMAND gb_test_runner ${mooneye_cgb}/${t}.gb --model cgb --quiet --seconds 10)
   endforeach()
-  foreach(t dma/gbc_dma_cont dma/gdma_addr_mask ppu/blocking_bgpi_increase apu/channel_3/channel_3_wave_ram_locked_write
+  add_test(NAME gb_cgb_dmg_acid2 COMMAND gb_test_runner ${roms}/dmg-acid2/dmg-acid2.gb --model cgb
+           --expect ${roms}/dmg-acid2/dmg-acid2-cgb.png --seconds 5)
+  foreach(t dma/gbc_dma_cont dma/gdma_addr_mask dma/hdma_lcd_off dma/hdma_mode0 ppu/blocking_bgpi_increase apu/channel_3/channel_3_wave_ram_locked_write
             apu/channel_3/channel_3_wave_ram_dac_on_rw apu/channel_3/channel_3_stop_delay apu/div_write_trigger)
     string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
     add_test(NAME gb_cgb_samesuite_${name} COMMAND gb_test_runner ${roms}/same-suite/${t}.gb --model cgb --quiet --seconds 10)
@@ -473,6 +475,24 @@ endif()
 if(EXISTS "${NUKORA_GB_LINKS_AWAKENING}")
   add_test(NAME gb_game_links_awakening COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING}" --seconds 40
            --keys start,start,a,start,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a --crc 94C79FE5)  # the name screen
+endif()
+# The player's boot ROMs (never part of Nukora): dmg_boot.bin and cgb_boot.bin in
+# gb/tests/firmware/ (or point NUKORA_GB_FIRMWARE elsewhere).
+set(NUKORA_GB_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/firmware" CACHE PATH "Folder with dmg_boot.bin / cgb_boot.bin (optional)")
+if(EXISTS "${NUKORA_GB_FIRMWARE}/dmg_boot.bin" AND EXISTS "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb")
+  add_test(NAME gb_boot_dmg COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb"
+           --boot "${NUKORA_GB_FIRMWARE}/dmg_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2-dmg.png" --seconds 8)
+endif()
+if(EXISTS "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" AND EXISTS "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc")
+  add_test(NAME gb_boot_cgb COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc"
+           --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.png" --seconds 8)
+  add_test(NAME gb_boot_cgb_dmg_acid2 COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb" --model cgb
+           --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2-cgb.png" --seconds 8)
+endif()
+if(EXISTS "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" AND EXISTS "${NUKORA_GB_LINKS_AWAKENING}")
+  # Colourised by the boot ROM (the palette it picks by the title): the beach.
+  add_test(NAME gb_game_links_awakening_colorized COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING}" --model cgb
+           --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --seconds 30 --crc D9882B30)
 endif()
 
 # ---- determinism and input recordings (the speedrun groundwork) ----

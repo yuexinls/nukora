@@ -7,7 +7,7 @@
 // Runs a Game Boy test ROM and reads its verdict.
 //
 //   gb_test_runner <rom> [--seconds N] [--quiet] [--expect ref.png] [--png out.png]
-//                  [--keys down,down,a] [--crc HEX] [--model dmg|cgb]
+//                  [--keys down,down,a] [--crc HEX] [--model dmg|cgb] [--boot file]
 //
 // blargg's ROMs print their results through the serial port and end with
 // "Passed" or "Failed" (cpu_instrs prints one line per sub-test, then
@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
   bool quiet = false;
   std::string expect, png_out;
   std::vector<emu::u8> keys;
-  std::string model;
+  std::string model, boot_file;
   unsigned long want_crc = 0;
   bool check_crc = false;
   for (int i = 2; i < argc; ++i) {
@@ -78,6 +78,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--expect") == 0 && i + 1 < argc) expect = argv[++i];
     else if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) png_out = argv[++i];
     else if (std::strcmp(argv[i], "--model") == 0 && i + 1 < argc) model = argv[++i];
+    else if (std::strcmp(argv[i], "--boot") == 0 && i + 1 < argc) boot_file = argv[++i];
     else if (std::strcmp(argv[i], "--crc") == 0 && i + 1 < argc) want_crc = std::strtoul(argv[++i], nullptr, 16), check_crc = true;
     else if (std::strcmp(argv[i], "--keys") == 0 && i + 1 < argc) {
       std::string list = argv[++i];
@@ -106,6 +107,15 @@ int main(int argc, char** argv) {
   const bool color_flag = rom.size() > 0x143 && rom[0x143] == 0xC0;
   gb.set_model(model == "cgb" || (model.empty() && color_flag) ? emu::gb::GameBoy::Model::Cgb : emu::gb::GameBoy::Model::Dmg);
   std::string error;
+  if (!boot_file.empty()) {  // (a boot ROM to run first: dmg_boot.bin or cgb_boot.bin)
+    std::ifstream bf(boot_file, std::ios::binary);
+    std::vector<emu::u8> boot((std::istreambuf_iterator<char>(bf)), std::istreambuf_iterator<char>());
+    if (boot.empty()) {
+      std::fprintf(stderr, "cannot read %s\n", boot_file.c_str());
+      return 2;
+    }
+    gb.set_boot_rom(boot);
+  }
   if (!gb.load(rom, error)) {
     std::fprintf(stderr, "%s: %s\n", argv[1], error.c_str());
     return 2;

@@ -221,9 +221,12 @@ void Apu::clock_sweep() {
 void Apu::mix() {
   s32 left = 0, right = 0;
   if (power_) {
-    auto add = [&](int ch, bool dac, int digital) {
+    // peak: the channel's current full level (its volume), for the clean output.
+    auto add = [&](int ch, bool dac, int digital, bool playing, int peak) {
       if (!dac) return;
-      const int analog = 2 * digital - 15;  // the DAC: 0-15 -> -15..15
+      // The DAC: 0-15 -> -15..15. Clean: centred on the channel's own level,
+      // silent when not playing.
+      const int analog = !clean_ ? 2 * digital - 15 : playing ? 2 * digital - peak : 0;
       if (nr51_ & (0x10 << ch)) left += analog;
       if (nr51_ & (0x01 << ch)) right += analog;
     };
@@ -232,7 +235,7 @@ void Apu::mix() {
       const Square& s = sq_[c];
       const int d = s.on && ((kDuty[s.duty] >> (7 - s.step)) & 1) ? s.env.volume : 0;
       digital[c] = d;
-      add(c, s.dac, d);
+      add(c, s.dac, d, s.on, s.env.volume);
     }
     {
       int d = 0;
@@ -241,10 +244,10 @@ void Apu::mix() {
         d = sample >> (wave_.volume_code - 1);
       }
       digital[2] = d;
-      add(2, wave_.dac, d);
+      add(2, wave_.dac, d, wave_.on && wave_.volume_code, wave_.volume_code ? 15 >> (wave_.volume_code - 1) : 0);
     }
     digital[3] = noise_.on && !(noise_.lfsr & 1) ? noise_.env.volume : 0;
-    add(3, noise_.dac, digital[3]);
+    add(3, noise_.dac, digital[3], noise_.on, noise_.env.volume);
     pcm_[0] = u8(digital[0] | digital[1] << 4);
     pcm_[1] = u8(digital[2] | digital[3] << 4);
     left *= ((nr50_ >> 4) & 7) + 1;

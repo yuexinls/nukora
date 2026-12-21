@@ -368,7 +368,10 @@ void Ppu::update_stat_line() {
   lyc_flag_ = ly_reg_ == lyc_ && !(dot_ < 4 && !first_line_);
   // (The mode-0 source rises with the last pixel, before STAT shows mode 0.)
   const bool line = ((stat_ & 0x40) && lyc_flag_) ||
-                    ((stat_ & 0x08) && (mode_ == 0 || (drawing_ && lx_ + kPixelLatency >= kWidth))) ||
+                    // (line 0's first dots show mode 0 after V-blank, but the mode-0
+                    // source stays low: SameSuite hdma_mode0)
+                    ((stat_ & 0x08) && ((mode_ == 0 && !(ly_ == 0 && dot_ < kMode2Visible && !first_line_)) ||
+                                        (drawing_ && lx_ + kPixelLatency >= kWidth))) ||
                     ((stat_ & 0x10) && mode_ == 1) || ((stat_ & 0x20) && mode_ == 2) ||
                     // the mode-2 source rises with the line, before STAT shows it (line 144 too;
                     // on the CGB that one an M-cycle before V-blank: mooneye vblank_stat_intr-C)
@@ -439,7 +442,8 @@ u8 Ppu::write(u16 addr, u8 value) {
     case 0xFF41: {
       // The DMG's STAT write bug: for a moment every source is enabled, so a
       // write in H-blank, V-blank or with LY = LYC requests the interrupt.
-      if ((lcdc_ & 0x80) && !stat_line_ && (mode_ == 0 || mode_ == 1 || lyc_flag_)) requested |= IrqStat;
+      // The Color does not have it (SameSuite hdma_mode0).
+      if (!cgb_hw_ && (lcdc_ & 0x80) && !stat_line_ && (mode_ == 0 || mode_ == 1 || lyc_flag_)) requested |= IrqStat;
       stat_ = u8(value & 0x78);
       break;
     }

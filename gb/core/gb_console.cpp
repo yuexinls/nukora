@@ -80,6 +80,7 @@ bool GbConsole::load(const u8* data, size_t size, std::string& error) {
   // The battery file's clock footer counts in UTC seconds (as other emulators'
   // .sav files do); a recording gives a fixed time instead.
   fresh->cartridge().set_host_time(fixed_clock_ ? clock_time_ : s64(std::time(nullptr)));
+  fresh->apu().set_clean_output(sound_ == 0);
   gb_ = std::move(fresh);
   rom_hash_ = crc32(rom);
   loaded_ = true;
@@ -227,6 +228,7 @@ std::vector<OptionDesc> GbConsole::options() const {
        boot_choice_, true},
       {"color_correction", "Colour correction", {"Off (raw colours)", "On (as the Color's screen)"}, correction_, false},
       {"colorize", "Colourise Game Boy games", {"Off", "On (needs cgb_boot.bin)"}, colorize_, true},
+      {"sound", "Sound", {"Clean", "As the hardware (notes start with a click)"}, sound_, false},
   };
 }
 
@@ -247,6 +249,11 @@ bool GbConsole::set_option(const std::string& id, int choice) {
   if (id == "color_correction" && (choice == 0 || choice == 1)) {
     correction_ = choice;
     if (loaded_) render(), previous_ = picture_;
+    return true;
+  }
+  if (id == "sound" && (choice == 0 || choice == 1)) {
+    sound_ = choice;
+    gb_->apu().set_clean_output(sound_ == 0);
     return true;
   }
   if (id == "colorize" && (choice == 0 || choice == 1)) {
