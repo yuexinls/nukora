@@ -66,10 +66,17 @@ void Timer::write(u16 addr, u8 value) {
       tma_ = value;
       if (reloading_) tima_ = value;
       break;
-    default: {  // TAC: switching off, or to a bit that is low, can count once
-      const bool before = input();
+    default: {
+      // TAC: switching off, or to a bit that is low, can count once. And
+      // switching on in the very M-cycle the newly selected bit fell still
+      // counts that edge, unless the old setting already did (mooneye's
+      // rapid_toggle).
+      const u16 prev = u16(counter_ - 4);
+      auto in = [&](u8 tac, u16 counter) { return (tac & 0x04) && ((counter >> kInputBit[tac & 3]) & 1); };
+      const u8 old = tac_;
       tac_ = u8(value | 0xF8);
-      if (before && !input()) count();
+      if (in(old, counter_) && !in(tac_, counter_)) count();
+      if (in(tac_, prev) && !in(tac_, counter_) && !(in(old, prev) && !in(old, counter_))) count();
       break;
     }
   }

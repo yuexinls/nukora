@@ -10,7 +10,10 @@
 //
 // blargg's ROMs print their results through the serial port and end with
 // "Passed" or "Failed" (cpu_instrs prints one line per sub-test, then
-// "Passed all tests"). The run stops at the verdict, or after N emulated
+// "Passed all tests"); the ones that only draw on the screen also leave it in
+// cartridge RAM: $A001-$A003 = DE B0 61, $A000 = $80 while running, then the
+// result code (0 = passed), and the text from $A004. The run stops at the
+// verdict, or after N emulated
 // seconds (default 60) with a failure.
 //
 // mooneye's ROMs end by executing LD B,B with the Fibonacci numbers 3, 5, 8,
@@ -58,6 +61,8 @@ int main(int argc, char** argv) {
     const auto& r = gb.cpu().regs();
     if (out.find("Passed") != std::string::npos) verdict = 1;
     else if (out.find("Failed") != std::string::npos) verdict = -1;
+    else if (gb.peek(0xA001) == 0xDE && gb.peek(0xA002) == 0xB0 && gb.peek(0xA003) == 0x61 && gb.peek(0xA000) != 0x80)
+      verdict = gb.peek(0xA000) == 0 ? 1 : -1;
     else if (r.b == 3 && r.c == 5 && r.d == 8 && r.e == 13 && r.h == 21 && r.l == 34) verdict = 1;
     else if (r.b == 0x42 && r.c == 0x42 && r.d == 0x42 && r.e == 0x42 && r.h == 0x42 && r.l == 0x42) verdict = -1;
     if (gb.cpu().locked()) break;
@@ -65,7 +70,15 @@ int main(int argc, char** argv) {
   if (verdict == -1) {  // let it finish printing which test failed
     for (int i = 0; i < 120; ++i) gb.run_frame();
   }
-  if (!quiet || verdict != 1) std::printf("%s", gb.serial_output().c_str());
+  std::string text = gb.serial_output();
+  if (text.empty() && gb.peek(0xA001) == 0xDE) {  // (the cartridge RAM's copy)
+    for (emu::u16 a = 0xA004; a < 0xC000; ++a) {
+      const char c = char(gb.peek(a));
+      if (!c) break;
+      text += c;
+    }
+  }
+  if (!quiet || verdict != 1) std::printf("%s", text.c_str());
   const double emulated = frame * 70224.0 / 4194304.0;
   if (verdict == 1) {
     std::printf("\n%s: passed (%.1f emulated s)\n", argv[1], emulated);

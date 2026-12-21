@@ -23,21 +23,34 @@ namespace emu::gb {
 // by that cycle (timer, serial, the screen's line counter), then makes the
 // access, so a read sees the hardware as it is at that cycle.
 //
-// M28 has what the CPU test ROMs need: the cartridge (no MBC, MBC1), work RAM,
-// high RAM, interrupts, the timer and the serial port (no partner: it shifts in
-// 1s, and what is sent is kept for tests). The screen is only its line counter
-// (LY, the V-blank interrupt), and the sound registers are plain storage; M30
-// and M31 replace them.
+// Here so far (M28-M29): the cartridge and its MBC, work and high RAM,
+// interrupts, the timer, the serial port (no partner: it shifts in 1s, and
+// what is sent is kept for tests), OAM DMA, the joypad, and the optional boot
+// ROM. The screen is only its line counter (LY, the V-blank interrupt), and the
+// sound registers are plain storage; M30 and M31 replace them.
 class GameBoy final : public Sm83::Bus {
  public:
   static constexpr int kCyclesPerFrame = 70224 / 4;  // M-cycles: 154 lines x 456 dots
 
   GameBoy() : cpu_(*this) {}
 
+  enum Button : u8 {
+    Right = 0x01, Left = 0x02, Up = 0x04, Down = 0x08, A = 0x10, B = 0x20, Select = 0x40, Start = 0x80,
+  };
+
   bool load(const std::vector<u8>& rom, std::string& error);
-  // Power-on, then the state the DMG boot ROM leaves when it hands over at
-  // $0100 (registers, the timer's counter, LCDC on).
+  // The DMG boot ROM (256 bytes), or empty for none. Takes effect at the next
+  // power_on(); false (and none kept) if the size is wrong.
+  bool set_boot_rom(const std::vector<u8>& boot);
+  bool has_boot_rom() const { return !boot_rom_.empty(); }
+  // Power-on. With a boot ROM it runs from $0000 (the logo); without, the
+  // console starts in the state the DMG boot ROM leaves at $0100 (registers,
+  // the timer's counter, the I/O registers).
   void power_on();
+
+  void set_buttons(u8 pressed);  // Button bits; a press can raise the joypad interrupt and end STOP
+  // How much of the last frame the rumble motor was on (0-1; MBC5 rumble carts).
+  float rumble() const { return rumble_level_; }
 
   void run_frame();  // one frame's worth of M-cycles
   void run_cycles(u64 m_cycles);
@@ -58,6 +71,7 @@ class GameBoy final : public Sm83::Bus {
   void idle(u16 addr) override;
   u8 pending_interrupts() override { return u8(ie_ & if_ & 0x1F); }
   void acknowledge_interrupt(int bit) override { if_ = u8(if_ & ~(1 << bit)); }
+  void stop() override;
 
  private:
   enum Interrupt : u8 { VBlank = 0x01, Stat = 0x02, TimerIrq = 0x04, Serial = 0x08, Joypad = 0x10 };
@@ -65,6 +79,12 @@ class GameBoy final : public Sm83::Bus {
   void tick();  // one M-cycle of everything but the CPU
   u8 read_io(u16 addr);
   void write_io(u16 addr, u8 value);
+  u8 joypad_lines() const;  // P1's low nibble: 0 = pressed, for the selected groups
+  void update_joypad(u8 before);
+  u8 dma_source_read(u16 addr);  // what OAM DMA reads (no blocking)
+  // Which bus an address is on, for OAM DMA's conflicts: 0 none (HRAM, I/O,
+  // OAM), 1 the external bus (cartridge, WRAM), 2 the video RAM bus.
+  static int bus_of(u16 addr);
 
   Cartridge cart_;
   Sm83 cpu_;
@@ -75,7 +95,22 @@ class GameBoy final : public Sm83::Bus {
   std::array<u8, 0x7F> hram_{};
   std::array<u8, 0x80> io_{};  // registers not modelled yet: stored, read back
   u8 ie_ = 0, if_ = 0;
+  std::vector<u8> boot_rom_;
+  bool boot_mapped_ = false;
   u8 p1_ = 0x30;  // joypad select bits
+  u8 buttons_ = 0;
+  // OAM DMA: a write to $FF46 starts it two M-cycles later (or restarts it:
+  // the old transfer keeps going until then); then one byte per M-cycle for
+  // 160 cycles, while OAM is unavailable to the CPU.
+  u8 dma_reg_ = 0xFF;
+  u8 dma_delay_ = 0;      // cycles until the requested transfer starts
+  u16 dma_next_src_ = 0;
+  bool dma_active_ = false;
+  u8 dma_index_ = 0;
+  u16 dma_src_ = 0;
+  u8 dma_value_ = 0xFF;   // the byte being moved (what a conflicting CPU read sees)
+  u32 rumble_cycles_ = 0;
+  float rumble_level_ = 0;
   // Serial
   u8 sb_ = 0, sc_ = 0, serial_bits_ = 0;
   std::string serial_out_;

@@ -373,7 +373,7 @@ void Sm83::execute(u8 op) {
 
     case 0xF3: ime_ = false; ei_delay_ = 0; return;  // DI
     case 0xFB:                                      // EI: IME on after the next instruction
-      if (!ime_) ei_delay_ = 2;
+      if (!ime_ && !ei_delay_) ei_delay_ = 2;  // (EI; EI: the first one's delay still ends after the second)
       return;
 
     default:  // D3 DB DD E3 E4 EB EC ED F4 FC FD

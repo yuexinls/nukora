@@ -41,6 +41,7 @@ audible, and MSVC, must be confirmed on the user's machine.
 | After M19 (the user: "one or two freezes walking around Kakariko") | interface-thread stalls removed: the library's play-time write every 30 s no longer resets the game list (rows update in place), SQLite in WAL mode with synchronous=NORMAL, the library snapshot PNG saved on a pool thread |
 | Game Boy core | planned with the user (M28-M34): see "Game Boy plan" below |
 | 28. SM83 CPU (gb/core/sm83.*) | done in the sandbox: SingleStepTests sm83 500,000/500,000 (registers, memory, every M-cycle); blargg cpu_instrs (all 11, 53.5 emulated s) and instr_timing; 32 of mooneye's 75 acceptance tests already (all the CPU timing ones and the timer), see "Game Boy: the SM83 (M28)". Not playable yet (no picture) |
+| 29. GB system without picture or sound | done in the sandbox: MBC1 (+ MBC1M multicarts), MBC2, MBC3 (+ RTC, MBC30), MBC5 (+ rumble), OAM DMA, joypad, STOP, optional DMG boot ROM, the DMG's post-boot I/O; mooneye 82/82 of the tests that need no PPU (all acceptance but ppu/ and other models' boot tests, and all of emulator-only's MBC tests), blargg mem_timing and mem_timing-2, gb_system_test. See "Game Boy: the system (M29)" |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -67,7 +68,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (292 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (345 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -1179,6 +1180,64 @@ games for regressions.
   or sound yet).
 - Not yet: blargg halt_bug, the boot ROM, OAM DMA, the OAM bug, MBCs other than
   MBC1, joypad buttons, the PPU, the APU, the Console adapter (M29-M33).
+
+## Game Boy: the system (M29)
+- Cartridge (gb/core/cartridge.*): MBC1 (bank1 5 bits, zero checked on 5 bits;
+  bank2 = RAM bank or ROM bits 5-6; mode 1 applies bank2 to $0000 and RAM),
+  MBC1M (1 MiB with a second logo at $40104: 4 ROM bits), MBC2 (512 x 4 bits,
+  top nibble reads 1, address bit 8 selects the register, ROM bank 0 -> 1),
+  MBC3 (7-bit bank, 8 for the MBC30 when ROM > 2 MiB or RAM > 32 KiB; RAM
+  banks; RTC regs $08-$0C), MBC5 (9-bit bank, 0 allowed; RAM enable needs
+  exactly $0A; rumble carts $1C-$1E: bit 3 of the RAM bank = the motor, RAM
+  banks 0-7). Refused by name: MMM01, MBC6, MBC7, Pocket Camera, TAMA5, HuC1,
+  HuC3 (M34 if a game needs them).
+- MBC3 clock: counts emulated M-cycles (1,048,576 a second; the console calls
+  tick_rtc() per single-speed M-cycle, also in CGB double speed later), so a
+  recording replays it. Each register counts in its own width and carries
+  only at its real limit (63 s -> 0 without a minute); halt bit stops it;
+  writing seconds restarts the second; writes update the latched copy too;
+  latch = 0 then 1 on $6000. Battery file: RAM, then the VBA-M/BGB footer
+  (5 + 5 registers as u32 LE, then a 64-bit Unix time; a 44-byte one with a
+  32-bit time is read too); loading advances the clock by now - saved time.
+  The frontend passes "now" (M33: and kMovieClock-style fixed time for
+  recordings, through Console::set_clock_time).
+- Rumble: GameBoy::rumble() = the share of the last frame's M-cycles the
+  motor was on (the user's "minimal hook"); nothing uses it yet.
+- OAM DMA: a write to $FF46 starts the transfer 2 M-cycles later (a restart
+  lets the old one run until then); one byte per M-cycle for 160; while it
+  runs OAM reads $FF and ignores writes, and a CPU access to the bus the DMA
+  reads from (external: cartridge/WRAM, or video RAM) gets the DMA's byte
+  (writes dropped). Sources $E000+ read the WRAM behind the echo. All of
+  mooneye's DMA tests and the instruction timing tests that use DMA
+  (call/jp/ret/rst/push/add_sp_e/ld_hl_sp_e) pass.
+- Joypad: P1 lines = the selected groups' buttons (0 = pressed); a line going
+  low requests the joypad interrupt and ends STOP. STOP clears DIV and, with a
+  button already held on a selected line, does not sleep.
+- Boot ROM (optional, 256 bytes, GameBoy::set_boot_rom): mapped at $0000-$00FF
+  until a write to $FF50 with bit 0 set; runs from $0000 with everything at
+  zero. Without it, the hand-over state: registers, timer counter $ABC8, P1
+  both groups selected ($CF), the APU registers (NR10 $80 ... NR52 $F1),
+  LCDC $91, BGP $FC, IF $E1. The frontend will look for dmg_boot.bin in the
+  firmware folder (M30).
+- Timing findings (each pinned by a mooneye test):
+  - DIV reads the counter after the M-cycle's count; the hand-over counter is
+    $ABC8; the serial port shifts one M-cycle *before* counter bit 8 falls
+    (boot_div, div_timing and boot_sclk_align allow only this combination).
+  - TAC: switching the timer on in the very M-cycle the newly selected bit
+    falls counts that edge (unless the old setting already counted it); the
+    disable glitch stays as it was (rapid_toggle: the interrupt lands on the
+    iteration the test expects, BC = $FFD9).
+  - EI; EI: the second EI does not restart the delay (ei_sequence).
+- Tests: gb_system_test (RTC, rumble, refused types, joypad + STOP, boot ROM
+  hand-over, a reloaded state runs identically); gb_mooneye_* now registered
+  by glob (all acceptance except ppu/ and the -dmg0/-mgb/-sgb/-sgb2/-S boot
+  tests, plus emulator-only mbc1/mbc2/mbc5); gb_blargg_mem_timing(_2).
+  gb_test_runner also reads blargg's result from cartridge RAM ($A000 status
+  behind DE B0 61).
+- Left for M30 (needs the screen): blargg halt_bug (its cart has no RAM, so
+  the result is only drawn: M30 adds a screenshot check against the zip's
+  reference PNGs), rtc3test and mbc3-tester (both draw their results), the 12
+  ppu/ acceptance tests, the OAM corruption bug (blargg oam_bug).
 
 ## The name (after M27)
 - The project was called Nemu (a working title) until v0.5.0; the user named it

@@ -7,10 +7,12 @@
 #include "gb/core/cartridge.h"
 
 #include <cstdio>
+#include <cstring>
 
 namespace emu::gb {
 
 namespace {
+
 size_t ram_size(u8 code) {
   switch (code) {
     case 0x02: return 8 * 1024;
@@ -20,6 +22,29 @@ size_t ram_size(u8 code) {
     default: return 0;  // (0x01, 2 KiB, was never used by a released game)
   }
 }
+
+const char* unsupported_name(u8 type) {
+  switch (type) {
+    case 0x0B: case 0x0C: case 0x0D: return "MMM01";
+    case 0x20: return "MBC6";
+    case 0x22: return "MBC7";
+    case 0xFC: return "Pocket Camera";
+    case 0xFD: return "TAMA5";
+    case 0xFE: return "HuC3";
+    case 0xFF: return "HuC1";
+    default: return nullptr;
+  }
+}
+
+void put32(std::vector<u8>& out, u32 v) {
+  for (int i = 0; i < 4; ++i) out.push_back(u8(v >> (8 * i)));
+}
+u64 get_le(const u8* p, int bytes) {
+  u64 v = 0;
+  for (int i = bytes - 1; i >= 0; --i) v = v << 8 | p[i];
+  return v;
+}
+
 }  // namespace
 
 bool Cartridge::load(const std::vector<u8>& rom, std::string& error) {
@@ -28,76 +53,270 @@ bool Cartridge::load(const std::vector<u8>& rom, std::string& error) {
     return false;
   }
   const u8 type = rom[0x147];
+  battery_ = has_rtc_ = rumble_ = multicart_ = mbc30_ = false;
   switch (type) {
-    case 0x00: case 0x08: case 0x09: mbc_ = Mbc::None; break;
-    case 0x01: case 0x02: case 0x03: mbc_ = Mbc::Mbc1; break;
+    case 0x00: case 0x08: mbc_ = Mbc::None; break;
+    case 0x09: mbc_ = Mbc::None, battery_ = true; break;
+    case 0x01: case 0x02: mbc_ = Mbc::Mbc1; break;
+    case 0x03: mbc_ = Mbc::Mbc1, battery_ = true; break;
+    case 0x05: mbc_ = Mbc::Mbc2; break;
+    case 0x06: mbc_ = Mbc::Mbc2, battery_ = true; break;
+    case 0x0F: case 0x10: mbc_ = Mbc::Mbc3, battery_ = has_rtc_ = true; break;
+    case 0x11: case 0x12: mbc_ = Mbc::Mbc3; break;
+    case 0x13: mbc_ = Mbc::Mbc3, battery_ = true; break;
+    case 0x19: case 0x1A: mbc_ = Mbc::Mbc5; break;
+    case 0x1B: mbc_ = Mbc::Mbc5, battery_ = true; break;
+    case 0x1C: case 0x1D: mbc_ = Mbc::Mbc5, rumble_ = true; break;
+    case 0x1E: mbc_ = Mbc::Mbc5, rumble_ = battery_ = true; break;
     default: {
       char buf[96];
-      std::snprintf(buf, sizeof buf, "this cartridge type ($%02X) is not supported yet", type);
+      if (const char* name = unsupported_name(type))
+        std::snprintf(buf, sizeof buf, "this cartridge's chip (%s) is not supported yet", name);
+      else
+        std::snprintf(buf, sizeof buf, "this cartridge type ($%02X) is not supported yet", type);
       error = buf;
       return false;
     }
   }
-  battery_ = type == 0x03 || type == 0x09;
   rom_ = rom;
-  ram_.assign(ram_size(rom[0x149]), 0xFF);
+  size_t ram = mbc_ == Mbc::Mbc2 ? 512 : ram_size(rom[0x149]);
+  if (mbc_ == Mbc::Mbc3 && (rom.size() > 2 * 1024 * 1024 || ram > 32 * 1024)) mbc30_ = true;  // (Pocket Monsters Crystal, JP)
+  ram_.assign(ram, 0xFF);
+  // MBC1M: a 1 MiB MBC1 cart whose bank $10 starts with another Nintendo logo.
+  if (mbc_ == Mbc::Mbc1 && rom.size() == 1024 * 1024 &&
+      std::memcmp(&rom[0x40104], &rom[0x104], 0x30) == 0)
+    multicart_ = true;
+  rtc_ = latched_ = Rtc{};
+  rtc_cycles_ = 0;
   reset();
   return true;
 }
 
 void Cartridge::reset() {
   ram_enable_ = false;
-  bank1_ = 1;
-  bank2_ = 0;
+  rom_bank_ = 1;
+  ram_bank_ = 0;
   mode_ = 0;
+  latch_last_ = 0xFF;
 }
 
 std::string Cartridge::title() const {
   std::string t;
-  for (size_t i = 0x134; i < 0x144 && i < rom_.size() && rom_[i] >= 0x20 && rom_[i] < 0x7F; ++i)
-    t += char(rom_[i]);
+  for (size_t i = 0x134; i < 0x144 && i < rom_.size() && rom_[i] >= 0x20 && rom_[i] < 0x7F; ++i) t += char(rom_[i]);
   return t;
 }
 
 u8 Cartridge::read_rom(u16 addr) const {
   size_t bank = 0;
-  if (mbc_ == Mbc::Mbc1) {
-    bank = addr < 0x4000 ? (mode_ ? size_t(bank2_) << 5 : 0) : (size_t(bank2_) << 5 | bank1_);
-  } else if (addr >= 0x4000) {
-    bank = 1;
+  switch (mbc_) {
+    case Mbc::None: bank = addr >= 0x4000; break;
+    case Mbc::Mbc1: {
+      const int shift = multicart_ ? 4 : 5;
+      const size_t low = multicart_ ? (rom_bank_ & 0x0F) : rom_bank_;
+      bank = addr < 0x4000 ? (mode_ ? size_t(ram_bank_) << shift : 0) : (size_t(ram_bank_) << shift | low);
+      break;
+    }
+    default: bank = addr < 0x4000 ? 0 : rom_bank_; break;
   }
-  const size_t offset = (bank * 0x4000 + (addr & 0x3FFF)) % rom_.size();
-  return rom_[offset];
+  return rom_[(bank % rom_banks()) * 0x4000 + (addr & 0x3FFF)];
 }
 
 void Cartridge::write_rom(u16 addr, u8 value) {
-  if (mbc_ != Mbc::Mbc1) return;
-  switch (addr >> 13) {
-    case 0: ram_enable_ = (value & 0x0F) == 0x0A; break;
-    case 1: bank1_ = u8(value & 0x1F) ? u8(value & 0x1F) : 1; break;
-    case 2: bank2_ = u8(value & 0x03); break;
-    default: mode_ = u8(value & 1); break;
+  switch (mbc_) {
+    case Mbc::None: return;
+    case Mbc::Mbc1:
+      switch (addr >> 13) {
+        case 0: ram_enable_ = (value & 0x0F) == 0x0A; break;
+        case 1: rom_bank_ = (value & 0x1F) ? u16(value & 0x1F) : 1; break;  // (5 bits checked for zero, even on MBC1M)
+        case 2: ram_bank_ = u8(value & 0x03); break;
+        default: mode_ = u8(value & 1); break;
+      }
+      return;
+    case Mbc::Mbc2:
+      if (addr >= 0x4000) return;
+      if (addr & 0x100) rom_bank_ = (value & 0x0F) ? u16(value & 0x0F) : 1;
+      else ram_enable_ = (value & 0x0F) == 0x0A;
+      return;
+    case Mbc::Mbc3:
+      switch (addr >> 13) {
+        case 0: ram_enable_ = (value & 0x0F) == 0x0A; break;
+        case 1: {
+          const u8 bank = u8(value & (mbc30_ ? 0xFF : 0x7F));
+          rom_bank_ = bank ? bank : 1;
+          break;
+        }
+        case 2: ram_bank_ = value; break;
+        default:  // latch: 0 then 1
+          if (has_rtc_ && latch_last_ == 0x00 && value == 0x01) latched_ = rtc_;
+          latch_last_ = value;
+          break;
+      }
+      return;
+    case Mbc::Mbc5:
+      if (addr < 0x2000) ram_enable_ = value == 0x0A;  // (MBC5: the whole byte)
+      else if (addr < 0x3000) rom_bank_ = u16((rom_bank_ & 0x100) | value);
+      else if (addr < 0x4000) rom_bank_ = u16((rom_bank_ & 0xFF) | (value & 1) << 8);
+      else if (addr < 0x6000) ram_bank_ = u8(value & 0x0F);
+      return;
   }
 }
 
 u8 Cartridge::read_ram(u16 addr) const {
-  if (ram_.empty() || (mbc_ == Mbc::Mbc1 && !ram_enable_)) return 0xFF;
-  const size_t bank = (mbc_ == Mbc::Mbc1 && mode_) ? bank2_ : 0;
-  return ram_[(bank * 0x2000 + (addr & 0x1FFF)) % ram_.size()];
+  if (!ram_enabled()) return 0xFF;
+  switch (mbc_) {
+    case Mbc::None:
+      return ram_.empty() ? 0xFF : ram_[(addr & 0x1FFF) % ram_.size()];
+    case Mbc::Mbc1: {
+      if (ram_.empty()) return 0xFF;
+      const size_t bank = mode_ ? ram_bank_ : 0;
+      return ram_[(bank * 0x2000 + (addr & 0x1FFF)) % ram_.size()];
+    }
+    case Mbc::Mbc2:
+      return u8(0xF0 | ram_[addr & 0x1FF]);
+    case Mbc::Mbc3:
+      if (ram_bank_ >= 0x08 && ram_bank_ <= 0x0C) {
+        if (!has_rtc_) return 0xFF;
+        switch (ram_bank_) {
+          case 0x08: return latched_.seconds;
+          case 0x09: return latched_.minutes;
+          case 0x0A: return latched_.hours;
+          case 0x0B: return latched_.days_low;
+          default: return latched_.days_high;
+        }
+      }
+      if (ram_.empty() || ram_bank_ > (mbc30_ ? 7 : 3)) return 0xFF;
+      return ram_[(size_t(ram_bank_) * 0x2000 + (addr & 0x1FFF)) % ram_.size()];
+    case Mbc::Mbc5: {
+      if (ram_.empty()) return 0xFF;
+      const size_t bank = rumble_ ? (ram_bank_ & 0x07) : ram_bank_;
+      return ram_[(bank * 0x2000 + (addr & 0x1FFF)) % ram_.size()];
+    }
+  }
+  return 0xFF;
 }
 
 void Cartridge::write_ram(u16 addr, u8 value) {
-  if (ram_.empty() || (mbc_ == Mbc::Mbc1 && !ram_enable_)) return;
-  const size_t bank = (mbc_ == Mbc::Mbc1 && mode_) ? bank2_ : 0;
-  ram_[(bank * 0x2000 + (addr & 0x1FFF)) % ram_.size()] = value;
+  if (!ram_enabled()) return;
+  switch (mbc_) {
+    case Mbc::None:
+      if (!ram_.empty()) ram_[(addr & 0x1FFF) % ram_.size()] = value;
+      return;
+    case Mbc::Mbc1: {
+      if (ram_.empty()) return;
+      const size_t bank = mode_ ? ram_bank_ : 0;
+      ram_[(bank * 0x2000 + (addr & 0x1FFF)) % ram_.size()] = value;
+      return;
+    }
+    case Mbc::Mbc2:
+      ram_[addr & 0x1FF] = u8(value & 0x0F);
+      return;
+    case Mbc::Mbc3:
+      if (ram_bank_ >= 0x08 && ram_bank_ <= 0x0C) {
+        if (!has_rtc_) return;
+        switch (ram_bank_) {
+          case 0x08: rtc_.seconds = u8(value & 0x3F); rtc_cycles_ = 0; break;  // (restarts the second)
+          case 0x09: rtc_.minutes = u8(value & 0x3F); break;
+          case 0x0A: rtc_.hours = u8(value & 0x1F); break;
+          case 0x0B: rtc_.days_low = value; break;
+          default: rtc_.days_high = u8(value & 0xC1); break;
+        }
+        latched_ = rtc_;
+        return;
+      }
+      if (ram_.empty() || ram_bank_ > (mbc30_ ? 7 : 3)) return;
+      ram_[(size_t(ram_bank_) * 0x2000 + (addr & 0x1FFF)) % ram_.size()] = value;
+      return;
+    case Mbc::Mbc5: {
+      if (ram_.empty()) return;
+      const size_t bank = rumble_ ? (ram_bank_ & 0x07) : ram_bank_;
+      ram_[(bank * 0x2000 + (addr & 0x1FFF)) % ram_.size()] = value;
+      return;
+    }
+  }
+}
+
+// One second: each register counts in its own bit width and only carries at
+// its real limit, so a value set out of range (63 seconds) wraps to 0 without
+// carrying, as on the chip.
+void Cartridge::rtc_second() {
+  rtc_cycles_ = 0;
+  rtc_.seconds = u8((rtc_.seconds + 1) & 0x3F);
+  if (rtc_.seconds != 60) return;
+  rtc_.seconds = 0;
+  rtc_.minutes = u8((rtc_.minutes + 1) & 0x3F);
+  if (rtc_.minutes != 60) return;
+  rtc_.minutes = 0;
+  rtc_.hours = u8((rtc_.hours + 1) & 0x1F);
+  if (rtc_.hours != 24) return;
+  rtc_.hours = 0;
+  if (++rtc_.days_low != 0) return;
+  if (rtc_.days_high & 1) rtc_.days_high = u8((rtc_.days_high & ~1) | 0x80);  // day 511 -> 0: carry
+  else rtc_.days_high |= 1;
+}
+
+void Cartridge::rtc_advance(s64 seconds) {
+  if (seconds <= 0 || (rtc_.days_high & 0x40)) return;
+  // Whole minutes, hours and days at once when the registers are in range;
+  // the remainder (and anything out of range) second by second.
+  if (rtc_.seconds < 60 && rtc_.minutes < 60 && rtc_.hours < 24) {
+    s64 total = rtc_.seconds + 60LL * rtc_.minutes + 3600LL * rtc_.hours +
+                86400LL * (rtc_.days_low | (rtc_.days_high & 1) << 8) + seconds;
+    s64 days = total / 86400;
+    total %= 86400;
+    if (days > 511) rtc_.days_high |= 0x80;
+    days %= 512;
+    rtc_.days_low = u8(days);
+    rtc_.days_high = u8((rtc_.days_high & 0xC0) | (days >> 8));
+    rtc_.hours = u8(total / 3600);
+    rtc_.minutes = u8(total / 60 % 60);
+    rtc_.seconds = u8(total % 60);
+    return;
+  }
+  for (s64 i = 0; i < seconds && i < 86400 * 2; ++i) rtc_second();
+}
+
+std::vector<u8> Cartridge::battery_save(s64 now) const {
+  std::vector<u8> out = ram_;
+  if (!has_rtc_) return out;
+  for (const Rtc* r : {&rtc_, &latched_}) {
+    put32(out, r->seconds);
+    put32(out, r->minutes);
+    put32(out, r->hours);
+    put32(out, r->days_low);
+    put32(out, r->days_high);
+  }
+  for (int i = 0; i < 8; ++i) out.push_back(u8(u64(now) >> (8 * i)));
+  return out;
+}
+
+bool Cartridge::load_battery(const std::vector<u8>& data, s64 now) {
+  if (data.size() < ram_.size()) return false;
+  std::copy(data.begin(), data.begin() + std::ptrdiff_t(ram_.size()), ram_.begin());
+  if (mbc_ == Mbc::Mbc2)
+    for (u8& b : ram_) b &= 0x0F;
+  const size_t extra = data.size() - ram_.size();
+  if (has_rtc_ && (extra == 48 || extra == 44)) {
+    const u8* p = data.data() + ram_.size();
+    auto reg = [&](int i) { return u8(get_le(p + 4 * i, 4)); };
+    rtc_ = {u8(reg(0) & 0x3F), u8(reg(1) & 0x3F), u8(reg(2) & 0x1F), reg(3), u8(reg(4) & 0xC1)};
+    latched_ = {u8(reg(5) & 0x3F), u8(reg(6) & 0x3F), u8(reg(7) & 0x1F), reg(8), u8(reg(9) & 0xC1)};
+    const s64 saved = s64(get_le(p + 40, extra == 48 ? 8 : 4));
+    rtc_cycles_ = 0;
+    rtc_advance(now - saved);
+  }
+  return true;
 }
 
 void Cartridge::serialize(Archive& ar) {
   ar.io(ram_);
   ar.io(ram_enable_);
-  ar.io(bank1_);
-  ar.io(bank2_);
+  ar.io(rom_bank_);
+  ar.io(ram_bank_);
   ar.io(mode_);
+  ar.io(latch_last_);
+  ar.io(rtc_);
+  ar.io(latched_);
+  ar.io(rtc_cycles_);
 }
 
 }  // namespace emu::gb

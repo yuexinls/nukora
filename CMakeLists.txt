@@ -259,6 +259,10 @@ else()
   message(STATUS "SM83 SingleStepTests not found in ${NUKORA_SM83_TESTS_DIR}: skipping sm83_singlestep")
 endif()
 
+add_executable(gb_system_test gb/tests/gb_system_test.cpp)
+target_link_libraries(gb_system_test PRIVATE gb_core)
+add_test(NAME gb_system_test COMMAND gb_system_test)
+
 # ---- Game Boy: test ROMs (c-sp/game-boy-test-roms release zip, unzipped; not in this repository) ----
 add_executable(gb_test_runner gb/tests/gb_test_runner.cpp)
 target_link_libraries(gb_test_runner PRIVATE gb_core)
@@ -269,18 +273,22 @@ if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
   add_test(NAME gb_blargg_cpu_instrs COMMAND gb_test_runner ${blargg}/cpu_instrs/cpu_instrs.gb --seconds 60 --quiet)
   add_test(NAME gb_blargg_instr_timing COMMAND gb_test_runner ${blargg}/instr_timing/instr_timing.gb --seconds 5 --quiet)
   set_tests_properties(gb_blargg_cpu_instrs PROPERTIES TIMEOUT 300)
-  # mooneye's acceptance tests that pass so far (M28: the CPU's timing and the timer; M29 adds the rest).
-  set(NUKORA_GB_MOONEYE_TESTS
-      bits/mem_oam bits/reg_f bits/unused_hwio-GS boot_regs-dmgABC di_timing-GS div_timing ei_timing
-      halt_ime0_ei halt_ime0_nointr_timing halt_ime1_timing halt_ime1_timing2-GS if_ie_registers instr/daa
-      interrupts/ie_push intr_timing oam_dma/reg_read pop_timing rapid_di_ei reti_intr_timing
-      serial/boot_sclk_align-dmgABCmgb timer/div_write timer/tim00 timer/tim00_div_trigger timer/tim01
-      timer/tim01_div_trigger timer/tim10 timer/tim10_div_trigger timer/tim11 timer/tim11_div_trigger
-      timer/tima_reload timer/tima_write_reloading timer/tma_write_reloading)
-  foreach(t ${NUKORA_GB_MOONEYE_TESTS})
-    string(REPLACE "/" "_" name ${t})
-    add_test(NAME gb_mooneye_${name}
-             COMMAND gb_test_runner ${NUKORA_GB_TEST_ROMS_DIR}/mooneye-test-suite/acceptance/${t}.gb --seconds 10 --quiet)
+  add_test(NAME gb_blargg_mem_timing COMMAND gb_test_runner ${blargg}/mem_timing/mem_timing.gb --seconds 10 --quiet)
+  add_test(NAME gb_blargg_mem_timing_2 COMMAND gb_test_runner ${blargg}/mem_timing-2/mem_timing.gb --seconds 10 --quiet)
+  # mooneye: every acceptance test and the MBC tests, but the PPU's (M30) and the
+  # boot tests for other models (Nukora is a DMG-CPU A/B/C: -dmg0, -mgb, -sgb, -S fail as expected).
+  set(mooneye ${NUKORA_GB_TEST_ROMS_DIR}/mooneye-test-suite)
+  file(GLOB_RECURSE NUKORA_GB_MOONEYE_ROMS CONFIGURE_DEPENDS
+       ${mooneye}/acceptance/*.gb ${mooneye}/emulator-only/*.gb)
+  foreach(rom ${NUKORA_GB_MOONEYE_ROMS})
+    file(RELATIVE_PATH rel ${mooneye} ${rom})
+    if(rel MATCHES "^acceptance/ppu/" OR rel MATCHES "-(dmg0|mgb|sgb|sgb2|S)\\.gb$")
+      continue()
+    endif()
+    string(REGEX REPLACE "^(acceptance|emulator-only)/" "" name ${rel})
+    string(REGEX REPLACE "\\.gb$" "" name ${name})
+    string(REPLACE "/" "_" name ${name})
+    add_test(NAME gb_mooneye_${name} COMMAND gb_test_runner ${rom} --seconds 10 --quiet)
   endforeach()
 else()
   message(STATUS "Game Boy test ROMs not found in ${NUKORA_GB_TEST_ROMS_DIR}: skipping gb_blargg_* tests")
