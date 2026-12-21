@@ -367,9 +367,9 @@ void Backend::setGbPalette(int choice) {
   emit gbPaletteChanged();
 }
 
-void Backend::setGbGhosting(bool on) {
-  if (on == gbGhosting()) return;
-  session_.set_core_option("lcd_ghosting", on ? 1 : 0);
+void Backend::setGbGhosting(int mode) {
+  if (mode == gbGhosting()) return;
+  session_.set_core_option("lcd_ghosting", mode);
   emit gbGhostingChanged();
 }
 

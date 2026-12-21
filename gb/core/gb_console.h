@@ -26,7 +26,7 @@ namespace emu::gb {
 // Options: the palette the four shades are shown in (green as the DMG's
 // screen, grey, or the Game Boy Pocket's), LCD ghosting (each frame blended
 // with the one before, as the slow LCD did: some games flicker sprites on
-// purpose for transparency), whether to run the boot ROM for the logo
+// purpose for transparency; simply, or line by line as the LCD refreshed), whether to run the boot ROM for the logo
 // (dmg_boot.bin / cgb_boot.bin from the firmware folder), colour correction
 // (the Color's 15-bit colours as its screen showed them, or raw), and
 // colourising original games as a Game Boy Color does (runs cgb_boot.bin,
@@ -83,7 +83,7 @@ class GbConsole final : public Console {
   bool loaded_ = false;
   u32 rom_hash_ = 0;
   int palette_ = 0;     // 0 green, 1 grey, 2 Pocket
-  int ghosting_ = 0;    // 0 off, 1 on
+  int ghosting_ = 0;    // 0 off, 1 simple, 2 realistic
   int boot_choice_ = 0; // 0 skip, 1 run the boot ROM if present
   int correction_ = 1;  // colour correction: 0 raw, 1 as the screen showed them
   int colorize_ = 0;    // DMG games on CGB hardware with cgb_boot.bin's palettes

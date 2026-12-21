@@ -11,7 +11,7 @@ The name blends three ideas: luck (運, *un*), fortune (福, *fuku*) and the sky
 | --- | --- |
 | **NES / Famicom** | Most of the licensed library (`.nes`) |
 | **SNES / Super Famicom** | Almost the whole library (`.sfc`, `.smc`), including games with extra chips in the cartridge, like Star Fox, Star Ocean, Mega Man X2 and X3 or Tengai Makyou Zero. Some super rare add-ons (the Super Game Boy, Satellaview, Sufami Turbo and two rare chips) aren't supported yet |
-| Game Boy / Game Boy Color | Next (v0.6.0) |
+| **Game Boy / Game Boy Color** | Most of the library (`.gb`, `.gbc`), including cartridges with a clock. The link cable, the Game Boy Camera and Printer, and a few rare cartridge types aren't supported yet |
 | Game Boy Advance, Nintendo 64 | Later (see the roadmap below) |
 
 Nukora does not come with any games. Please play the ones you actually own...
@@ -24,7 +24,7 @@ Nukora does not come with any games. Please play the ones you actually own...
 - **Save states** with a picture of the moment, screenshots, and
   battery saves that just work, including cartridges with a clock.
 - **RetroAchievements.** Sign in, and achievements pop up as you earn them while playing.
-- **Cheats** (Game Genie, Pro Action Replay and RAM codes) and mods (IPS
+- **Cheats** (Game Genie, GameShark, Pro Action Replay and RAM codes) and mods (IPS
   and BPS patches which are applied in order; the game file itself is never changed).
 - **Input recordings and a run timer**, the groundwork for speedrunning:
   you can record a run from powering on (Emulation > Start a recording) and replay it
@@ -63,6 +63,14 @@ data folder (see below). If a file is missing, Nukora is going to tell you which
 | `st010.rom` | F1 ROC II: Race of Champions |
 | `st011.rom` | Hayazashi Nidan Morita Shougi |
 
+The Game Boys don't need anything, but there are two files they can use (if you
+have them), in the same folder:
+
+| File | What it does |
+| --- | --- |
+| `dmg_boot.bin` | Shows the Game Boy's logo when a game starts |
+| `cgb_boot.bin` | The same for the Game Boy Color, and lets it give colors to original Game Boy games |
+
 ### Where your files are kept
 
 Saves, save states, screenshots, the library, and your settings all live under
@@ -98,8 +106,8 @@ Every key and button can be changed in **File > Settings... > Controls**.
 
 | Version | What's in it |
 | --- | --- |
-| **v0.5** (current: v0.5.2) | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads; screenshots at the size shown |
-| v0.6.0 | Game Boy and Game Boy Color |
+| v0.5 | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads; screenshots at the size shown |
+| **v0.6** (current: v0.6.0) | Game Boy and Game Boy Color |
 | v0.7.0 | A complete visual overhaul of the application; the Super Game Boy and a race mode for speedrunning |
 | v0.8.0 | Game Boy Advance |
 | v0.9.0 | Polish; website and donation page (nothing is gatekept behind a paywall) |

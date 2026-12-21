@@ -11,6 +11,7 @@
 //
 //   "NUKOSTAT" (or "NEMUSTAT": states from before the rename, read too)  u32 format(1)  u8 id_len  id[id_len]  u64 unix_time
 //   u16 thumb_w  u16 thumb_h  thumb_w*thumb_h * 3 bytes RGB   u32 payload_len  payload
+//   "CRC3"  u32 crc32 of all of the above (since v0.6.0; a state without it is read too)
 // Little-endian throughout.
 #include <string>
 #include <vector>

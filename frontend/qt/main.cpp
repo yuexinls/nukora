@@ -107,7 +107,8 @@ int main(int argc, char** argv) {
   backend.setVolume(settings.intValue("audio/volume", 100));
   if (settings.boolValue("video/noSpriteLimit", false)) backend.setNoSpriteLimit(true);  // (else --set may have chosen)
   backend.setGbPalette(settings.intValue("gb/palette", 0));
-  if (settings.boolValue("gb/ghosting", false)) backend.setGbGhosting(true);
+  if (const int mode = settings.intValue("gb/ghosting", settings.boolValue("gb/ghosting", false) ? 1 : 0))
+    backend.setGbGhosting(mode);  // (before v0.6.0 was out it was true or false)
   if (settings.boolValue("gb/bootRom", false)) backend.setGbBootRom(true);
   if (!settings.boolValue("gb/colorCorrection", true)) backend.setGbColorCorrection(false);
   if (settings.boolValue("gb/colorize", false)) backend.setGbColorize(true);

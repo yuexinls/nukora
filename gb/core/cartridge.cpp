@@ -338,7 +338,13 @@ void Cartridge::sync_save() {
 }
 
 void Cartridge::serialize(Archive& ar) {
-  ar.io(save_);
+  // In place, and only the size this cartridge has: the frontend holds pointers into it.
+  std::vector<u8> ram;
+  if (ar.saving()) ram = save_;
+  ar.io(ram);
+  ar.require(ram.size() == save_.size());
+  if (!ar.ok()) return;
+  if (ar.loading()) std::copy(ram.begin(), ram.end(), save_.begin());
   ar.io(ram_enable_);
   ar.io(rom_bank_);
   ar.io(ram_bank_);

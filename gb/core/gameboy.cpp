@@ -528,6 +528,7 @@ void GameBoy::serialize(Archive& ar) {
   ar.io(dma_src_);
   ar.io(dma_value_);
   ar.io(cycles_);
+  ar.require(svbk_ < 8 && hdma_blocks_ < 0x80 && (!dma_active_ || dma_index_ < 160));
 }
 
 }  // namespace emu::gb

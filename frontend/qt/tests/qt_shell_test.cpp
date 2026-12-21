@@ -300,6 +300,16 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
   CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
+  {  // the video page: Game Boy ghosting is a choice of three, remembered
+    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 0);
+    auto* ghosting = window->findChild<QObject*>("gbGhosting");
+    CHECK(ghosting && ghosting->property("count").toInt() == 3 && ghosting->property("currentIndex").toInt() == 0);
+    backend.setGbGhosting(2);
+    CHECK(ghosting && ghosting->property("currentIndex").toInt() == 2 && settings.intValue("gb/ghosting", 0) == 2);
+    QTest::qWait(300);
+    window->grabWindow().save("/tmp/settings_video.png");
+    backend.setGbGhosting(0);
+  }
   {  // the controls page draws the controller (an SVG image, loaded) and its boxes; SNES too
     if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 2);
     auto* drawing = window->findChild<QQuickItem*>("controllerDrawing");

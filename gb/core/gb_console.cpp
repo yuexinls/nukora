@@ -128,14 +128,28 @@ void GbConsole::render() {
     const u32* pal = kPalettes[palette_];
     for (size_t i = 0; i < picture_.size(); ++i) picture_[i] = pal[px[i] & 3];
   }
-  // Ghosting: each channel halfway between this frame and the last one as the
-  // game drew it (not as last shown: blending into the blended picture made a
-  // sprite drawn every other frame pulse between 1/3 and 2/3, as BowWow's
-  // chain did; this way it stays at a steady half).
+  // Ghosting: each frame mixed with the last one as the game drew it (not as
+  // last shown: blending into the blended picture made a sprite drawn every
+  // other frame pulse, as BowWow's chain did).
+  //  - simple: half and half;
+  //  - realistic: the LCD drives odd and even lines the other way round, and
+  //    swaps them every frame, so lines hold one third or two thirds of the
+  //    new frame in turn. What flickers settles into fine horizontal lines,
+  //    steady when it changes every frame.
+  const u32 phase = u32(gb_->ppu().frames() & 1);
   for (size_t i = 0; i < picture_.size(); ++i) {
-    const u32 a = picture_[i], b = previous_[i];
-    previous_[i] = a;
-    if (ghosting_) picture_[i] = ((a & 0xFEFEFE) >> 1) + ((b & 0xFEFEFE) >> 1) + (a & b & 0x010101);
+    const u32 now = picture_[i], before = previous_[i];
+    previous_[i] = now;
+    if (!ghosting_ || now == before) continue;
+    if (ghosting_ == 1) {
+      picture_[i] = ((now & 0xFEFEFE) >> 1) + ((before & 0xFEFEFE) >> 1) + (now & before & 0x010101);
+    } else {
+      const u32 w = 1 + ((u32(i / 160) ^ phase) & 1);  // thirds of the new frame
+      u32 mixed = 0;
+      for (int shift = 0; shift < 24; shift += 8)
+        mixed |= (((now >> shift) & 0xFF) * w + ((before >> shift) & 0xFF) * (3 - w) + 1) / 3 << shift;
+      picture_[i] = mixed;
+    }
   }
 }
 
@@ -248,7 +262,7 @@ std::vector<MemoryRegion> GbConsole::memory_regions() {
 std::vector<OptionDesc> GbConsole::options() const {
   return {
       {"palette", "Palette", {"Green (the DMG's screen)", "Grey", "Game Boy Pocket"}, palette_, false},
-      {"lcd_ghosting", "LCD ghosting (blend frames)", {"Off", "On"}, ghosting_, false},
+      {"lcd_ghosting", "LCD ghosting (blend frames)", {"Off", "Simple", "Realistic (line by line)"}, ghosting_, false},
       {"boot_rom", "Boot ROM (the logo)", {"Skip", "Run dmg_boot.bin / cgb_boot.bin if in the firmware folder"},
        boot_choice_, true},
       {"color_correction", "Colour correction", {"Off (raw colours)", "On (as the Color's screen)"}, correction_, false},
@@ -263,7 +277,7 @@ bool GbConsole::set_option(const std::string& id, int choice) {
     if (loaded_) render(), render();  // (twice: the ghost of the old colours goes too)
     return true;
   }
-  if (id == "lcd_ghosting" && (choice == 0 || choice == 1)) {
+  if (id == "lcd_ghosting" && choice >= 0 && choice <= 2) {
     ghosting_ = choice;
     return true;
   }

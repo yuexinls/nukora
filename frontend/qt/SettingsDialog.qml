@@ -87,19 +87,24 @@ Dialog {
                     Label { text: qsTr("Palette") }
                     ComboBox {
                         objectName: "gbPalette"
+                        implicitContentWidthPolicy: ComboBox.WidestText
                         model: [qsTr("Green (the DMG's screen)"), qsTr("Grey"), qsTr("Game Boy Pocket")]
                         currentIndex: dialog.backend.gbPalette
                         onActivated: (i) => dialog.backend.gbPalette = i
                     }
                 }
-                CheckBox {
-                    objectName: "gbGhosting"
-                    text: qsTr("LCD ghosting")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: qsTr("Blends each frame with the one before, as the Game Boy's slow screen did. Some games flicker sprites on purpose to look see-through: this shows them as intended.")
-                    checked: dialog.backend.gbGhosting
-                    onToggled: dialog.backend.gbGhosting = checked
+                RowLayout {
+                    Label { text: qsTr("LCD ghosting") }
+                    ComboBox {
+                        objectName: "gbGhosting"
+                        implicitContentWidthPolicy: ComboBox.WidestText
+                        model: [qsTr("Off"), qsTr("Simple"), qsTr("Realistic")]
+                        currentIndex: dialog.backend.gbGhosting
+                        onActivated: (i) => dialog.backend.gbGhosting = i
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Blends each frame with the one before, as the Game Boy's slow screen did. Some games flicker sprites on purpose to look see-through: this shows them as intended. Realistic blends odd and even lines in turn, as the real screen did: flashes show fine horizontal lines.")
+                    }
                 }
                 CheckBox {
                     objectName: "gbBootRom"

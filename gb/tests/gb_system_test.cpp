@@ -351,6 +351,29 @@ void test_window_fine_scroll() {
   }
 }
 
+// PCM12 ($FF76): the squares' output levels, on the Color only. (They read past
+// an array's end until v0.6.0.)
+void test_pcm_registers() {
+  GameBoy gb;
+  gb.set_model(GameBoy::Model::Cgb);
+  std::string error;
+  CHECK(gb.load(make_rom(0x00, 0x00, {0x18, 0xFE}), error));
+  gb.write(0xFF26, 0x00);
+  gb.write(0xFF26, 0x80);
+  gb.write(0xFF16, 0xC0);  // channel 2: 3/4 duty, volume 10
+  gb.write(0xFF17, 0xA0);
+  gb.write(0xFF18, 0xFF);
+  gb.write(0xFF19, 0x87);
+  int high = 0, low = 0;
+  for (int i = 0; i < 80; ++i) {
+    const u8 v = gb.read(0xFF76);
+    CHECK(v == 0xA0 || v == 0x00);
+    ++(v ? high : low);
+  }
+  CHECK(high > 50 && low > 10);
+  CHECK_EQ(gb.read(0xFF77), 0x00);
+}
+
 }  // namespace
 
 int main() {
@@ -361,5 +384,6 @@ int main() {
   test_states();
   test_cgb();
   test_window_fine_scroll();
+  test_pcm_registers();
   return test_exit_code("gb_system_test");
 }

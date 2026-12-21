@@ -158,6 +158,17 @@ void test_picture_and_sound() {
     const u32 two = g.video().pixels[80 * 160 + 80];
     CHECK_EQ(one, two);
     CHECK_EQ(one, 0x557A0Fu);  // halfway between the darkest and lightest green
+    // Realistic: lines a third or two thirds of the way, in turn, and as steady.
+    CHECK(g.set_option("lcd_ghosting", 2));
+    g.run_frame();
+    const auto line = [&](int y) { return g.video().pixels[y * 160 + 80]; };
+    const u32 even = line(80), odd = line(81);
+    CHECK(even != odd);
+    CHECK(even == line(82) && odd == line(83));
+    CHECK((even == 0x3E640Fu && odd == 0x6C900Fu) || (odd == 0x3E640Fu && even == 0x6C900Fu));
+    g.run_frame();
+    CHECK(line(80) == even && line(81) == odd);
+    CHECK(!g.set_option("lcd_ghosting", 3));
     CHECK(g.set_option("lcd_ghosting", 0));
     g.run_frame();
     const u32 three = g.video().pixels[80 * 160 + 80];

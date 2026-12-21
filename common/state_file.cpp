@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "common/patch.h"
+
 namespace emu {
 
 namespace {
@@ -71,6 +73,9 @@ std::vector<u8> write_state_file(const std::string& system_id, u64 unix_time, co
   }
   put(out, payload.size(), 4);
   out.insert(out.end(), payload.begin(), payload.end());
+  const u32 crc = crc32(out.data(), out.size());
+  for (const char c : {'C', 'R', 'C', '3'}) out.push_back(static_cast<u8>(c));
+  put(out, crc, 4);
   return out;
 }
 
@@ -107,11 +112,18 @@ bool read_state_file(const std::vector<u8>& file, StateHeader& header, std::vect
                           file.begin() + static_cast<std::ptrdiff_t>(r.pos + thumb_bytes));
   r.pos += thumb_bytes;
   const size_t len = static_cast<size_t>(r.get(4));
-  if (!r.ok || r.pos + len != file.size()) {
+  const size_t end = r.pos + len;
+  bool whole = r.ok && end == file.size();  // (a state from before the checksum)
+  if (r.ok && end + 8 == file.size() && std::equal(file.begin() + static_cast<std::ptrdiff_t>(end), file.end() - 4, "CRC3")) {
+    Reader tail{file};
+    tail.pos = end + 4;
+    whole = tail.get(4) == crc32(file.data(), end);
+  }
+  if (!whole) {
     error = "damaged save state";
     return false;
   }
-  payload.assign(file.begin() + static_cast<std::ptrdiff_t>(r.pos), file.end());
+  payload.assign(file.begin() + static_cast<std::ptrdiff_t>(r.pos), file.begin() + static_cast<std::ptrdiff_t>(end));
   return true;
 }
 

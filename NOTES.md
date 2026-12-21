@@ -45,7 +45,8 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 30. DMG PPU + first playable Game Boy | done; the user played Pokémon Red and Link's Awakening on Windows ("work like a charm"). Here: pixel-FIFO PPU (gb/core/ppu.*), GbConsole (gb/core/gb_console.*) registered for .gb, palettes (green/grey/Pocket), LCD ghosting, optional dmg_boot.bin, .sav with the MBC3 clock footer (VBA-M/BGB/mGBA layout). dmg-acid2 pixel-perfect; mooneye 92 (10 of the 12 PPU tests, after reading the tests' sources with the user's OK); blargg halt_bug, mbc3-tester, rtc3test (all 3) by screenshot; mealybug 1 of 24; determinism_test with 3 GB ROMs. See "Game Boy: the PPU (M30)". **Not yet run on Windows; no commercial game tried here** |
 | 31. DMG APU | done; user-verified on Windows (ctest, listening); the user on Windows: the sound "seems to be working perfectly", and the 7 tests that failed with the M30 zip (the misplaced screenshot tests) pass. Here: gb/core/apu.* (2 squares + sweep, wave, noise, frame sequencer from DIV bit 4, every quirk blargg checks), GbConsole sound at 48 kHz; blargg dmg_sound 12/12 + the combined ROM by screenshot; a 440 Hz pitch check; the games' openings recorded to WAV for the user to listen to. See "Game Boy: the APU (M31)". **Not yet heard on Windows** |
 | 32. Game Boy Color | done here: double speed, WRAM/VRAM banks, general and H-blank DMA, KEY0/KEY1/RP/SVBK/FF72-75, the CGB PPU (palette RAM, BG attributes, OAM-order and BG-priority rules, compatibility mode), the CGB APU differences (PCM12/34, wave RAM, lengths at power-off), system "gbc" (.gbc and every game with the Color flag), colour correction (on by default), colourising DMG games through cgb_boot.bin (off by default; disabled in Settings without the file). cgb-acid2 pixel-perfect, cgb-acid-hell 2 pixels off, blargg cpu_instrs/instr_timing/interrupt_time/halt_bug/cgb_sound (+12 singles) on the CGB, mooneye's 5 CGB tests, 9 SameSuite tests, mealybug 1 (CGB). See "Game Boy: the Color (M32)". The user on Windows played Link's Awakening DX and others: Chomp's chain and the HUD flickered oddly (HUD when the screen scrolls sideways), faint repeated pops in all games' music. Fixed after: the STAT write bug ran on the CGB too (spurious STAT interrupts: the likely cause of both flickers, unconfirmed without the ROM), line 0's mode-0 STAT source, HDMA stop; the pops (the DACs' DC steps, now a "clean" output by default). The user's boot ROMs now in gb/tests/firmware (boot tests + a colourised Link's Awakening) |
-| 33. Around the Game Boy core | done here: RetroAchievements memory maps for "gb"/"gbc", Game Genie and GameShark codes, box art for dual-mode games filed under Game Boy, the controls page's Game Boy, recordings checked on Pokemon Crystal, core_bench. See "Game Boy: around the core (M33)". **Not yet run on Windows; achievements not tried against the real server** |
+| 33. Around the Game Boy core | done here: RetroAchievements memory maps for "gb"/"gbc", Game Genie and GameShark codes, box art for dual-mode games filed under Game Boy, the controls page's Game Boy, recordings checked on Pokemon Crystal, core_bench. See "Game Boy: around the core (M33)". User-verified on Windows ("works really well") |
+| 34. Compatibility and v0.6.0 | the user on Windows: Link's Awakening, DX, Oracle of Ages, Pokemon Red and Crystal, "nothing looks wrong". Done here: realistic LCD ghosting, PCM12/34 fixed, square/noise start delays, gb_fuzz_test, save-state checksums, release files. See "Game Boy: compatibility (M34)". **v0.6.0-alpha prepared, to be tagged by the user** |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -72,7 +73,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (408 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (434 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -1377,8 +1378,7 @@ games for regressions.
   gb_console_test's tone check (channel 1 at value 1750: 439.8 Hz measured
   from the output's zero crossings, both sides equal, silence when NR52 is
   off). gb_play (not a test) writes a ROM's sound to a WAV.
-- SameSuite's APU tests: see M32 (most still fail; they check sub-M-cycle
-  channel timing that only SameBoy models).
+- SameSuite's APU tests: see M34.
 - Found while registering: the M30 screenshot tests (gb_dmg_acid2,
   gb_blargg_halt_bug, gb_mbc3_tester, gb_rtc3test_*, gb_mealybug_*) had been
   inserted into the NES blargg section of CMakeLists.txt (a first-match edit),
@@ -1515,13 +1515,12 @@ games for regressions.
     (Suicune at 40 s); Crystal in determinism_test.
   - SameSuite's sources (cloned to /tmp with the user's OK, read only) settle
     hdma_lcd_off / hdma_mode0 (both pass now). Its APU tests check the NRx2
-    write glitch and channel timing to the 2 MHz clock: still failing.
+    write glitch and channel timing (see M34: most failed for another reason).
 - gb_test_runner: --model dmg|cgb (default: the CGB for Color-only ROMs);
   CGB screenshots compare as (x << 3 | x >> 2), as the references were made.
 - Still failing on the CGB: cgb-acid-hell (2 pixels at x 80 lines 68-69);
   SameSuite interrupt/ei_delay_halt (no verdict), the two
-  SGB tests (no SGB), and most of SameSuite's APU tests (sub-M-cycle channel
-  timing; most emulators fail them); mealybug on the CGB 1 of 27, as on the
+  SGB tests (no SGB), and the APU tests left in M34; mealybug on the CGB 1 of 27, as on the
   DMG (task: mid-line writes).
 - Not tested here: double speed and HDMA in real games, the colourisation
   palettes (needs cgb_boot.bin), the CGB boot ROM's hand-over timing.
@@ -1558,6 +1557,36 @@ games for regressions.
   Session (clock, battery, double speed): identical.
 - core_bench <rom>... (tools/, not a test). Here (2 slow cores, Release): GB
   15-18x real speed, GBC 14-15x, nestest 8x; slowest GB frame 4.4 ms.
+
+## Game Boy: compatibility (M34)
+- The lines in the sea when lightning strikes in Link's Awakening DX's intro
+  (the user's SameBoy screenshot) are not the game's: 1,816 palette changes in
+  500 frames, none while a picture is drawn. The flash alternates two
+  palettes, and SameBoy's "Accurate" frame blending mixes two frames 1/3 : 2/3
+  the other way round on odd and even lines, swapped every frame. Our two raw
+  flash colours mixed so come close to the screenshot's (which has its colour
+  correction on top). Now an option: LCD ghosting Off / Simple / Realistic
+  (core option lcd_ghosting 0/1/2; setting gb/ghosting, "true" from test
+  builds = Simple).
+- **PCM12/PCM34 ($FF76/$FF77) were broken since M32**: Apu::read tested
+  addr >= $FF30 (wave RAM) first and read past regs_. Found by gb_fuzz_test
+  with -D_GLIBCXX_ASSERTIONS. SameSuite went from 9 to 21 at once: M32's "most
+  still fail, they check sub-M-cycle timing" was wrong, they read these.
+- With them readable: a square's first duty step comes 2 M-cycles late from
+  silence, 1 when already playing; the noise channel's 1 and 2. SameSuite 34
+  (all registered); blargg dmg_sound/cgb_sound still complete. Left: duty
+  phase, the CGB's NRx2 write glitch, frequency changes mid-step, revision
+  tests (cgb0/B/DE variants), SGB (2), ei_delay_halt.
+- gb_fuzz_test: random ROMs under every header, garbage battery files,
+  damaged states, options switched while running. Sanitizers (ASan, UBSan,
+  libstdc++ assertions): 1,500 ROMs and 5,838 damaged states clean. Before the
+  fixes a damaged state could corrupt memory: Archive::require() lets a core
+  refuse impossible values (used by the GB core), Archive loads bools as 0/1,
+  the cartridge RAM loads in place and only at its own size.
+- State files end with "CRC3" + crc32 of the rest (all consoles); states
+  without it still load.
+- MMM01, HuC1, HuC3: still refused by name; no game of the user's needs them.
+- Mods turn achievements off on purpose (the user asked).
 
 ## The name (after M27)
 - The project was called Nemu (a working title) until v0.5.0; the user named it

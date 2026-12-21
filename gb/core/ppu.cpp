@@ -547,6 +547,13 @@ void Ppu::serialize(Archive& ar) {
   ar.io(sprite_wait_);
   ar.io(last_sprite_column_);
   ar.io(latency_stop_);
+  // What the drawing indexes arrays with.
+  ar.require(ly_ < 154 && dot_ < kLineDots && mode_ < 4 && vram_bank_ < 2);
+  ar.require(sprite_count_ <= sprites_.size() && sprite_index_ < sprites_.size());
+  ar.require(bg_size_ <= 8 && bg_head_ + bg_size_ <= 8 && fetch_step_ <= 6);
+  ar.require(!drawing_ || (lx_ < kWidth && ly_ < kHeight));
+  for (const Pixel& p : bg_fifo_) ar.require(p.color < 4 && p.palette < 8);
+  for (const Pixel& p : obj_fifo_) ar.require(p.color < 4 && p.palette < 8);
 }
 
 }  // namespace emu::gb

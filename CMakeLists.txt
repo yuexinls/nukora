@@ -262,6 +262,9 @@ endif()
 add_executable(gb_console_test gb/tests/gb_console_test.cpp)
 target_link_libraries(gb_console_test PRIVATE gb_core frontend_lib)
 add_test(NAME gb_console_test COMMAND gb_console_test)
+add_executable(gb_fuzz_test gb/tests/gb_fuzz_test.cpp)
+target_link_libraries(gb_fuzz_test PRIVATE gb_core)
+add_test(NAME gb_fuzz_test COMMAND gb_fuzz_test 200)
 # Not a test: plays a ROM into a WAV file.
 add_executable(gb_play gb/tests/gb_play.cpp)
 target_link_libraries(gb_play PRIVATE gb_core)
@@ -341,8 +344,20 @@ if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
   endforeach()
   add_test(NAME gb_cgb_dmg_acid2 COMMAND gb_test_runner ${roms}/dmg-acid2/dmg-acid2.gb --model cgb
            --expect ${roms}/dmg-acid2/dmg-acid2-cgb.png --seconds 5)
-  foreach(t dma/gbc_dma_cont dma/gdma_addr_mask dma/hdma_lcd_off dma/hdma_mode0 ppu/blocking_bgpi_increase apu/channel_3/channel_3_wave_ram_locked_write
-            apu/channel_3/channel_3_wave_ram_dac_on_rw apu/channel_3/channel_3_stop_delay apu/div_write_trigger)
+  foreach(t apu/channel_1/channel_1_delay apu/channel_1/channel_1_restart
+            apu/channel_1/channel_1_restart_nrx2_glitch apu/channel_1/channel_1_stop_div
+            apu/channel_1/channel_1_volume_div apu/channel_2/channel_2_delay apu/channel_2/channel_2_restart
+            apu/channel_2/channel_2_restart_nrx2_glitch apu/channel_2/channel_2_stop_div
+            apu/channel_2/channel_2_volume_div apu/channel_3/channel_3_and_glitch
+            apu/channel_3/channel_3_delay apu/channel_3/channel_3_first_sample
+            apu/channel_3/channel_3_restart_delay apu/channel_3/channel_3_shift_delay
+            apu/channel_3/channel_3_shift_skip_delay apu/channel_3/channel_3_stop_delay
+            apu/channel_3/channel_3_stop_div apu/channel_3/channel_3_wave_ram_dac_on_rw
+            apu/channel_3/channel_3_wave_ram_locked_write apu/channel_4/channel_4_lfsr
+            apu/channel_4/channel_4_lfsr15 apu/channel_4/channel_4_lfsr_15_7 apu/channel_4/channel_4_lfsr_7_15
+            apu/channel_4/channel_4_lfsr_restart apu/channel_4/channel_4_lfsr_restart_fast
+            apu/channel_4/channel_4_volume_div apu/div_write_trigger apu/div_write_trigger_volume
+            dma/gbc_dma_cont dma/gdma_addr_mask dma/hdma_lcd_off dma/hdma_mode0 ppu/blocking_bgpi_increase)
     string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
     add_test(NAME gb_cgb_samesuite_${name} COMMAND gb_test_runner ${roms}/same-suite/${t}.gb --model cgb --quiet --seconds 10)
   endforeach()

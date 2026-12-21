@@ -6,6 +6,9 @@
 
 #include "gb/core/apu.h"
 
+#include <cmath>
+#include <cstdlib>
+
 namespace emu::gb {
 
 namespace {
@@ -53,6 +56,7 @@ void Apu::Envelope::serialize(Archive& ar) {
   ar.io(volume);
   ar.io(timer);
   ar.io(running);
+  ar.require(volume < 16);
 }
 
 void Apu::Square::serialize(Archive& ar) {
@@ -65,6 +69,7 @@ void Apu::Square::serialize(Archive& ar) {
   ar.io(freq);
   ar.io(timer);
   env.serialize(ar);
+  ar.require(duty < 4 && step < 8);
 }
 
 void Apu::Wave::serialize(Archive& ar) {
@@ -78,6 +83,7 @@ void Apu::Wave::serialize(Archive& ar) {
   ar.io(position);
   ar.io(buffer);
   ar.io(read_age);
+  ar.require(volume_code < 4 && position < 32);
 }
 
 void Apu::Noise::serialize(Archive& ar) {
@@ -271,6 +277,7 @@ void Apu::mix() {
 // ---- registers ----------------------------------------------------------------
 
 u8 Apu::read(u16 addr) const {
+  if (addr == 0xFF76 || addr == 0xFF77) return pcm_[addr - 0xFF76];  // PCM12, PCM34 (CGB)
   const size_t i = addr - 0xFF10;
   if (addr >= 0xFF30) {
     // While the wave channel plays, the DMG gives the CPU wave RAM only in the
@@ -279,7 +286,6 @@ u8 Apu::read(u16 addr) const {
     if (wave_.on) return (cgb_ || wave_.read_age == 0) ? regs_[0x20 + wave_.position / 2] : 0xFF;
     return regs_[i];
   }
-  if (addr == 0xFF76 || addr == 0xFF77) return pcm_[addr - 0xFF76];
   if (addr == 0xFF26)
     return u8(0x70 | (power_ ? 0x80 : 0) | (sq_[0].on ? 1 : 0) | (sq_[1].on ? 2 : 0) | (wave_.on ? 4 : 0) |
               (noise_.on ? 8 : 0));
@@ -302,8 +308,10 @@ void Apu::write_nrx4_length(bool& length_enable, u16& length, bool& on, u8 value
 
 void Apu::trigger_square(int ch) {
   Square& s = sq_[ch];
+  // The first duty step comes 2 M-cycles late from silence, 1 when the channel
+  // was already playing (SameSuite channel_1/2_delay, _restart).
+  s.timer = u16(2048 - s.freq + (s.on ? 1 : 2));
   s.on = s.dac;
-  s.timer = u16(2048 - s.freq);
   s.env.trigger(regs_[size_t(ch * 5 + 2)]);
   if (ch == 0) {
     const u8 nr10 = regs_[0x00];
@@ -331,9 +339,11 @@ void Apu::trigger_wave() {
 }
 
 void Apu::trigger_noise() {
+  const u32 late = noise_.on ? 2 : 1;  // M-cycles, playing already or not (SameSuite channel_4_lfsr*)
   noise_.on = noise_.dac;
   noise_.lfsr = 0x7FFF;
   noise_.timer = u32(kNoiseDivisor[noise_.nr43 & 7]) << (noise_.nr43 >> 4);
+  noise_.timer += late;
   noise_.env.trigger(regs_[0x11]);  // (NR42)
 }
 
@@ -470,6 +480,8 @@ void Apu::serialize(Archive& ar) {
   ar.io(acc_n_);
   ar.io(cap_l_);
   ar.io(cap_r_);
+  ar.require(fs_step_ < 8 && acc_n_ < 8 && std::abs(s64(acc_l_)) < 100000 && std::abs(s64(acc_r_)) < 100000);
+  ar.require(std::isfinite(cap_l_) && std::isfinite(cap_r_) && std::abs(cap_l_) < 1e6f && std::abs(cap_r_) < 1e6f);
 }
 
 }  // namespace emu::gb
