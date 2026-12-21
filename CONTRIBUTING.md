@@ -140,7 +140,11 @@ The test ROMs come already built in the release zip of
 (blargg, mooneye, SameSuite, dmg-acid2, cgb-acid2, mealybug-tearoom and more):
 unzip it into `gb/tests/roms/game-boy-test-roms/` (or point
 `-DNUKORA_GB_TEST_ROMS_DIR=` at it). `gb_test_runner <rom>` runs one and reads
-its verdict (blargg's serial output, mooneye's registers).
+its verdict (blargg's serial output, mooneye's registers), or it'll compare the
+screen with a reference screenshot (`--expect ref.png`).
+
+For the boot ROM test, put your own `dmg_boot.bin` in `gb/tests/firmware/`
+(optional).
 
 ### Determinism
 

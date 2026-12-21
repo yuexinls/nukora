@@ -9,6 +9,7 @@
 #include <cstring>
 #include <memory>
 
+#include "gb/core/gb_console.h"
 #include "nes/core/nes.h"
 #include "snes/core/snes_console.h"
 #include "testcore/testcore.h"
@@ -39,6 +40,19 @@ void register_cores(CoreRegistry& registry) {
   // A copier's 512-byte header (No-Intro hashes the game without it).
   snes.header_size = [](const u8*, size_t size) -> size_t { return size % 1024 == 512 ? 512 : 0; };
   registry.add(std::move(snes));
+
+  CoreEntry gb;
+  gb.info = gb::GbConsole().system();
+  gb.probe = [](const u8* data, size_t size, const std::string& name) {
+    // The start of the Nintendo logo every licensed cartridge carries at $0104.
+    static const u8 kLogo[] = {0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B};
+    const bool logo = size >= 0x150 && std::memcmp(data + 0x104, kLogo, sizeof kLogo) == 0;
+    const std::string ext = CoreRegistry::extension(name);
+    if (ext == "gb") return logo ? 2 : 1;
+    return 0;  // (.gbc: the Game Boy Color, M32)
+  };
+  gb.create = [] { return std::unique_ptr<Console>(new gb::GbConsole()); };
+  registry.add(std::move(gb));
 
   CoreEntry test;
   test.info = testcore::TestConsole().system();

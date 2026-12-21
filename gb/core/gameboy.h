@@ -12,6 +12,7 @@
 #include "common/archive.h"
 #include "common/types.h"
 #include "gb/core/cartridge.h"
+#include "gb/core/ppu.h"
 #include "gb/core/sm83.h"
 #include "gb/core/timer.h"
 
@@ -26,8 +27,7 @@ namespace emu::gb {
 // Here so far (M28-M29): the cartridge and its MBC, work and high RAM,
 // interrupts, the timer, the serial port (no partner: it shifts in 1s, and
 // what is sent is kept for tests), OAM DMA, the joypad, and the optional boot
-// ROM. The screen is only its line counter (LY, the V-blank interrupt), and the
-// sound registers are plain storage; M30 and M31 replace them.
+// ROM, and the PPU (M30). The sound registers are plain storage until M31.
 class GameBoy final : public Sm83::Bus {
  public:
   static constexpr int kCyclesPerFrame = 70224 / 4;  // M-cycles: 154 lines x 456 dots
@@ -52,11 +52,16 @@ class GameBoy final : public Sm83::Bus {
   // How much of the last frame the rumble motor was on (0-1; MBC5 rumble carts).
   float rumble() const { return rumble_level_; }
 
-  void run_frame();  // one frame's worth of M-cycles
+  // Until the PPU finishes a frame (V-blank starts), or a frame's time with
+  // the LCD off.
+  void run_frame();
   void run_cycles(u64 m_cycles);
   u64 cycles() const { return cycles_; }
 
   Sm83& cpu() { return cpu_; }
+  u8* wram() { return wram_.data(); }
+  u8* hram() { return hram_.data(); }
+  Ppu& ppu() { return ppu_; }
   Cartridge& cartridge() { return cart_; }
   // Every byte sent through the serial port since power-on (test ROMs print there).
   const std::string& serial_output() const { return serial_out_; }
@@ -76,6 +81,7 @@ class GameBoy final : public Sm83::Bus {
  private:
   enum Interrupt : u8 { VBlank = 0x01, Stat = 0x02, TimerIrq = 0x04, Serial = 0x08, Joypad = 0x10 };
 
+  void boot_vram();  // (the logo, without a boot ROM)
   void tick();  // one M-cycle of everything but the CPU
   u8 read_io(u16 addr);
   void write_io(u16 addr, u8 value);
@@ -89,9 +95,8 @@ class GameBoy final : public Sm83::Bus {
   Cartridge cart_;
   Sm83 cpu_;
   Timer timer_;
-  std::array<u8, 0x2000> vram_{};
+  Ppu ppu_;
   std::array<u8, 0x2000> wram_{};
-  std::array<u8, 0xA0> oam_{};
   std::array<u8, 0x7F> hram_{};
   std::array<u8, 0x80> io_{};  // registers not modelled yet: stored, read back
   u8 ie_ = 0, if_ = 0;
@@ -114,9 +119,6 @@ class GameBoy final : public Sm83::Bus {
   // Serial
   u8 sb_ = 0, sc_ = 0, serial_bits_ = 0;
   std::string serial_out_;
-  // The screen's line counter (M30 replaces it with the PPU)
-  u16 dot_ = 0;
-  u8 ly_ = 0;
   u64 cycles_ = 0;
 };
 

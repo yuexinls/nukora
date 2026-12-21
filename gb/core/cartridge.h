@@ -5,6 +5,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 
@@ -27,9 +28,13 @@ namespace emu::gb {
 //    bit 3 of the RAM bank register drives the motor instead.
 //
 // The clock counts emulated time (a recording replays it exactly). Its state
-// is kept with the battery save in the common format (VBA-M/BGB: the RAM, then
-// five 32-bit registers, the five latched ones, a 64-bit Unix time); a frontend
-// advances it by the time that passed while the game was off.
+// is kept with the battery save in the common format (VBA-M, BGB, mGBA: the
+// RAM, then 48 bytes: five 32-bit registers, the five latched ones, a 64-bit
+// Unix time). save_data() is that whole block, for the frontend to keep as
+// the .sav file; "the file follows the state": the footer is rewritten when
+// the game sets or latches the clock and once a minute, and a footer that
+// changed under the core (the frontend loaded a file) is taken in, the clock
+// moved on by the time that passed since it was written.
 class Cartridge {
  public:
   enum class Mbc : u8 { None, Mbc1, Mbc2, Mbc3, Mbc5 };
@@ -44,7 +49,9 @@ class Cartridge {
   // One M-cycle of the clock's crystal (32768 Hz, independent of CGB double
   // speed: the console calls this per single-speed M-cycle).
   void tick_rtc() {
-    if (has_rtc_ && !(rtc_.days_high & 0x40) && ++rtc_cycles_ >= kRtcCyclesPerSecond) rtc_second();
+    if (!has_rtc_) return;
+    if (++host_cycles_ >= kRtcCyclesPerSecond) host_cycles_ = 0, ++host_time_;
+    if (!(rtc_.days_high & 0x40) && ++rtc_cycles_ >= kRtcCyclesPerSecond) rtc_second();
   }
 
   Mbc mbc() const { return mbc_; }
@@ -59,12 +66,15 @@ class Cartridge {
   bool has_rtc() const { return has_rtc_; }
   bool has_rumble() const { return rumble_; }
   bool rumble_motor() const { return rumble_ && (ram_bank_ & 0x08); }
-  // The battery file: RAM, then (with a clock) the 48-byte clock footer with
-  // `now` (Unix seconds) as its time. Loading one with a footer advances the
-  // clock by `now` minus the saved time (pass the same `now` to skip that).
-  std::vector<u8> battery_save(s64 now) const;
-  bool load_battery(const std::vector<u8>& data, s64 now);
-  std::vector<u8>& ram() { return ram_; }
+  // The battery-backed block: RAM, then the clock footer (48 bytes) if any.
+  u8* save_data() { return save_.data(); }
+  size_t save_size() const { return save_.size(); }
+  size_t ram_size() const { return ram_size_; }
+  // The host's time (Unix seconds) at power-on; the clock's footer counts on
+  // from it in emulated seconds. Call before the frontend fills save_data().
+  void set_host_time(s64 now);
+  // Takes in a footer the frontend changed (call once a frame; cheap).
+  void sync_save();
 
   void serialize(Archive& ar);
 
@@ -76,10 +86,16 @@ class Cartridge {
   };
   void rtc_second();
   void rtc_advance(s64 seconds);  // (a whole number of seconds while the game was off)
+  void write_footer();
+  u8& ram_at(size_t i) { return save_[i % ram_size_]; }
+  u8 ram_at(size_t i) const { return save_[i % ram_size_]; }
   bool ram_enabled() const { return mbc_ == Mbc::None || ram_enable_; }
   size_t rom_banks() const { return rom_.size() / 0x4000; }
 
-  std::vector<u8> rom_, ram_;
+  std::vector<u8> rom_;
+  std::vector<u8> save_;  // RAM (ram_size_ bytes), then the clock footer
+  size_t ram_size_ = 0;
+  std::array<u8, 48> footer_shadow_{};  // the footer as last written
   Mbc mbc_ = Mbc::None;
   bool battery_ = false, has_rtc_ = false, rumble_ = false, multicart_ = false, mbc30_ = false;
 
@@ -90,6 +106,8 @@ class Cartridge {
   u8 latch_last_ = 0xFF;  // MBC3: the last value written to $6000-$7FFF
   Rtc rtc_, latched_;
   u32 rtc_cycles_ = 0;    // M-cycles into the current second
+  s64 host_time_ = 0;     // the footer's "now": the host's time at power-on + emulated seconds
+  u32 host_cycles_ = 0;   // M-cycles into the current host second
 };
 
 }  // namespace emu::gb

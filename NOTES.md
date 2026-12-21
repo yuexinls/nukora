@@ -40,8 +40,9 @@ audible, and MSVC, must be confirmed on the user's machine.
 | After M18 (the user's A Link to the Past report) | Windows ctest 240/256 → the 16 failures were snes_frame_check reading CRCs into a 32-bit `long` (fixed); battery saves written on their own thread; nukora.log (rcheevos at INFO, each achievement's state at load, slow emulation steps, interface stalls); unsupported achievements marked in the list; SNES Game Genie |
 | After M19 (the user: "one or two freezes walking around Kakariko") | interface-thread stalls removed: the library's play-time write every 30 s no longer resets the game list (rows update in place), SQLite in WAL mode with synchronous=NORMAL, the library snapshot PNG saved on a pool thread |
 | Game Boy core | planned with the user (M28-M34): see "Game Boy plan" below |
-| 28. SM83 CPU (gb/core/sm83.*) | done in the sandbox: SingleStepTests sm83 500,000/500,000 (registers, memory, every M-cycle); blargg cpu_instrs (all 11, 53.5 emulated s) and instr_timing; 32 of mooneye's 75 acceptance tests already (all the CPU timing ones and the timer), see "Game Boy: the SM83 (M28)". Not playable yet (no picture) |
-| 29. GB system without picture or sound | done in the sandbox: MBC1 (+ MBC1M multicarts), MBC2, MBC3 (+ RTC, MBC30), MBC5 (+ rumble), OAM DMA, joypad, STOP, optional DMG boot ROM, the DMG's post-boot I/O; mooneye 82/82 of the tests that need no PPU (all acceptance but ppu/ and other models' boot tests, and all of emulator-only's MBC tests), blargg mem_timing and mem_timing-2, gb_system_test. See "Game Boy: the system (M29)" |
+| 28. SM83 CPU (gb/core/sm83.*) | done; user-verified on Windows (ctest). Here: SingleStepTests sm83 500,000/500,000 (registers, memory, every M-cycle); blargg cpu_instrs (all 11, 53.5 emulated s) and instr_timing; 32 of mooneye's 75 acceptance tests already (all the CPU timing ones and the timer), see "Game Boy: the SM83 (M28)". Not playable yet (no picture) |
+| 29. GB system without picture or sound | done; user-verified on Windows (ctest). Here: MBC1 (+ MBC1M multicarts), MBC2, MBC3 (+ RTC, MBC30), MBC5 (+ rumble), OAM DMA, joypad, STOP, optional DMG boot ROM, the DMG's post-boot I/O; mooneye 82/82 of the tests that need no PPU (all acceptance but ppu/ and other models' boot tests, and all of emulator-only's MBC tests), blargg mem_timing and mem_timing-2, gb_system_test. See "Game Boy: the system (M29)" |
+| 30. DMG PPU + first playable Game Boy | done in the sandbox: pixel-FIFO PPU (gb/core/ppu.*), GbConsole (gb/core/gb_console.*) registered for .gb, palettes (green/grey/Pocket), LCD ghosting, optional dmg_boot.bin, .sav with the MBC3 clock footer (VBA-M/BGB/mGBA layout). dmg-acid2 pixel-perfect; mooneye 89 (7 of the 12 PPU tests); blargg halt_bug, mbc3-tester, rtc3test (all 3) by screenshot; mealybug 1 of 24; determinism_test with 3 GB ROMs. See "Game Boy: the PPU (M30)". **Not yet run on Windows; no commercial game tried here** |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -68,7 +69,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (345 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (360 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -1238,6 +1239,78 @@ games for regressions.
   the result is only drawn: M30 adds a screenshot check against the zip's
   reference PNGs), rtc3test and mbc3-tester (both draw their results), the 12
   ppu/ acceptance tests, the OAM corruption bug (blargg oam_bug).
+
+## Game Boy: the PPU (M30)
+- gb/core/ppu.*: dot by dot (4 per M-cycle), the hardware's pixel FIFO:
+  fetcher steps of 2 dots (tile number, low byte, high byte), a push when the
+  BG FIFO is empty, one pixel out per dot; the first fetch of a line thrown
+  away (6 dots); SCX & 7 pixels discarded; the window restarts the fetcher
+  (WY latched when LY = WY at a line start; WX < 7 discards); a sprite due at
+  the next pixel stops output while the fetcher finishes its tile, then
+  takes 6 dots; sprites mix in a FIFO where an earlier sprite keeps its
+  pixels (DMG priority: X, then OAM order); 10 sprites per line from an OAM
+  scan of 2 dots per entry. Registers read at the step that uses them, so
+  mid-line writes land where they fall.
+- Timing pinned by mooneye (each constant in ppu.cpp says which test):
+  - LY changes at dot 0, STAT shows mode 2 from dot 4, mode 3 from 84; the
+    mode-2 interrupt source rises at dot 0 (line 144 too).
+  - LY = LYC reads false during a line's first M-cycle.
+  - Pixels reach the LCD 3 dots after the FIFO's own timing (kPixelLatency,
+    the best fit for mealybug's mid-line writes); the mode-0 interrupt rises
+    with the last pixel by that timing, STAT shows mode 0 4 dots later.
+  - V-blank (mode 1, its interrupt, the frame handed over) at line 144 dot 0;
+    line 153 reads LY 0 from dot 4.
+  - LCD on: line 0 starts at dot 4 (452 dots), no OAM scan (mode 0 shown,
+    OAM open) and drawing from dot 80; the first frame is not shown.
+  - LCD off: LY 0, mode 0, the picture blank.
+  - The DMG's STAT write bug: a write while in H-blank, V-blank or with
+    LY = LYC requests the interrupt.
+  - VRAM is blocked (reads $FF) in mode 3, OAM in modes 2-3.
+- Without a boot ROM, VRAM also gets what the boot ROM leaves: the header's
+  logo (tiles 1-24, each nibble doubled), the (R) tile (25) and their map
+  ($9904-$992F); mealybug's tests draw with the (R).
+- GameBoy::run_frame runs until the PPU finishes a frame (or a frame's time
+  with the LCD off).
+- GbConsole: system "gb" (.gb; the registry also checks the logo bytes at
+  $0104); 160 x 144 square pixels at 4194304 / 70224 = 59.73 fps; options
+  "palette" (green #9BBC0F..#0F380F, grey, Pocket #C4CFA1..#1F1F1F),
+  "lcd_ghosting" (each channel halfway to the last frame), "boot_rom"
+  (dmg_boot.bin from the firmware folder; missing = start without it);
+  silence at 48 kHz until M31; CGB-only games refused by name ($0143 = $C0;
+  dual-mode ones run as DMG until M32). Regions: wram ($C000), hram ($FF80),
+  sram = the cartridge's save block (persistent as .sav with a battery).
+  Reset = power cycle (the DMG has no reset button).
+- The battery block is RAM followed by the 48-byte clock footer (MBC3
+  clock carts), one .sav as VBA-M, BGB and mGBA write it, so their saves load.
+  The footer's time is UTC seconds: the host's at power-on plus emulated
+  seconds (a recording's fixed clock instead). "The file follows the state":
+  rewritten when the game sets or latches the clock and once an emulated
+  minute; a footer the frontend changed is taken in at the next frame, the
+  clock moved on by the time since it was written.
+- Qt: Settings > Video > Game Boy: palette, LCD ghosting, "Show the Nintendo
+  logo at start" (greyed out, saying where dmg_boot.bin goes, when it is not
+  in the firmware folder); kept in settings.ini (gb/palette, gb/ghosting,
+  gb/bootRom). Box art: libretro's "Nintendo - Game Boy". Not yet: the
+  controller drawing (the NES one shows), RetroAchievements, cheats (M33).
+- Tests: gb_console_test (registry, palettes, ghosting, silence rate,
+  controls, states, the .sav region and its footer, refusals); gb_test_runner
+  --expect ref.png (the screen, after LD B,B or at the end of the time) and
+  --keys (rtc3test's menu); common/tests/png_read.h (reads all 542 reference
+  PNGs of the zip identically to Pillow: grey 1/2/4/8-bit, palette, RGB(A)).
+  Registered: gb_dmg_acid2, gb_blargg_halt_bug, gb_mbc3_tester,
+  gb_rtc3test_{basic,range,sub_second}, gb_mealybug_m2_win_en_toggle, the
+  mooneye PPU tests that pass; determinism_test runs cpu_instrs, rtc3test,
+  dmg-acid2. Speed: cpu_instrs' 53.5 emulated s in 1.9 s here (~28x).
+- Not passing yet:
+  - mooneye ppu/: lcdon_timing-GS (STAT at M-cycle $AF of line 1),
+    lcdon_write_timing-GS (an OAM write at $12 after LCD on should be
+    blocked), stat_lyc_onoff (no LYC interrupt around LCD on/off),
+    hblank_ly_scx_timing-GS, intr_2_mode0_timing_sprites (sprite penalties:
+    test #00 already).
+  - mealybug-tearoom: 23 of 24 DMG screenshots differ, mostly by a few pixels
+    of where a mid-line write lands (the BGP test: 3-4 pixels late; DMG's
+    one-pixel blend of old and new BGP not modelled).
+  These need the tests' own descriptions (their sources) to go further.
 
 ## The name (after M27)
 - The project was called Nemu (a working title) until v0.5.0; the user named it

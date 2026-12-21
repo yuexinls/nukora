@@ -18,6 +18,7 @@
 #include "frontend/qt/library.h"
 #include "frontend/qt/qt_keys.h"
 #include <QDir>
+#include <QFile>
 #include <QImage>
 #include <QThreadPool>
 #include <QGuiApplication>
@@ -358,6 +359,28 @@ void Backend::restartGame() {
 double Backend::pixelAspect() const {
   Console* c = const_cast<Session&>(session_).console();
   return c && hasGame() && c->system().pixel_aspect > 0 ? c->system().pixel_aspect : 1.0;
+}
+
+void Backend::setGbPalette(int choice) {
+  if (choice == gbPalette() || choice < 0 || choice > 2) return;
+  session_.set_core_option("palette", choice);
+  emit gbPaletteChanged();
+}
+
+void Backend::setGbGhosting(bool on) {
+  if (on == gbGhosting()) return;
+  session_.set_core_option("lcd_ghosting", on ? 1 : 0);
+  emit gbGhostingChanged();
+}
+
+void Backend::setGbBootRom(bool on) {
+  if (on == gbBootRom()) return;
+  session_.set_core_option("boot_rom", on ? 1 : 0);
+  emit gbBootRomChanged();
+}
+
+bool Backend::gbBootRomFound() const {
+  return QFile::exists(QDir(QString::fromStdString(session_.firmware_folder())).filePath("dmg_boot.bin"));
 }
 
 void Backend::setNoSpriteLimit(bool on) {

@@ -86,7 +86,7 @@ target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/image_scale.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp frontend/movie.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(frontend_lib PUBLIC nes_core snes_core test_core emu_common emu_warnings Threads::Threads)
+target_link_libraries(frontend_lib PUBLIC nes_core snes_core gb_core test_core emu_common emu_warnings Threads::Threads)
 if(WIN32)
   target_link_libraries(frontend_lib PUBLIC winmm)  # timeBeginPeriod: 1 ms waits in the emulation thread
 endif()
@@ -132,6 +132,24 @@ if(EXISTS ${NUKORA_BLARGG_DIR}/01-basics.nes)
     add_test(NAME blargg_${rom} COMMAND blargg_runner ${NUKORA_BLARGG_DIR}/${rom}.nes --quiet --max-seconds 60)
     set_tests_properties(blargg_${rom} PROPERTIES TIMEOUT 300)
   endforeach()
+  # Checked by the screen against the zip's reference screenshots.
+  set(roms ${NUKORA_GB_TEST_ROMS_DIR})
+  add_test(NAME gb_dmg_acid2 COMMAND gb_test_runner ${roms}/dmg-acid2/dmg-acid2.gb
+           --expect ${roms}/dmg-acid2/dmg-acid2-dmg.png --seconds 5)
+  add_test(NAME gb_blargg_halt_bug COMMAND gb_test_runner ${blargg}/halt_bug.gb
+           --expect ${blargg}/halt_bug-dmg-cgb.png --seconds 3)
+  add_test(NAME gb_mbc3_tester COMMAND gb_test_runner ${roms}/mbc3-tester/mbc3-tester.gb
+           --expect ${roms}/mbc3-tester/mbc3-tester-dmg.png --seconds 1)
+  add_test(NAME gb_rtc3test_basic COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --keys a
+           --expect ${roms}/rtc3test/rtc3test-basic-tests-dmg.png --seconds 15)
+  add_test(NAME gb_rtc3test_range COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --keys down,a
+           --expect ${roms}/rtc3test/rtc3test-range-tests-dmg.png --seconds 10)
+  add_test(NAME gb_rtc3test_sub_second COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --keys down,down,a
+           --expect ${roms}/rtc3test/rtc3test-sub-second-writes-dmg.png --seconds 28)
+  # mealybug-tearoom (mid-line register writes): the ones that match the DMG's screenshots so far.
+  add_test(NAME gb_mealybug_m2_win_en_toggle COMMAND gb_test_runner
+           ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb
+           --expect ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle_dmg_blob.png --seconds 5)
 else()
   message(STATUS "blargg ROMs not found in ${NUKORA_BLARGG_DIR}: skipping blargg_* tests")
 endif()
@@ -259,13 +277,16 @@ else()
   message(STATUS "SM83 SingleStepTests not found in ${NUKORA_SM83_TESTS_DIR}: skipping sm83_singlestep")
 endif()
 
+add_executable(gb_console_test gb/tests/gb_console_test.cpp)
+target_link_libraries(gb_console_test PRIVATE gb_core frontend_lib)
+add_test(NAME gb_console_test COMMAND gb_console_test)
 add_executable(gb_system_test gb/tests/gb_system_test.cpp)
 target_link_libraries(gb_system_test PRIVATE gb_core)
 add_test(NAME gb_system_test COMMAND gb_system_test)
 
 # ---- Game Boy: test ROMs (c-sp/game-boy-test-roms release zip, unzipped; not in this repository) ----
 add_executable(gb_test_runner gb/tests/gb_test_runner.cpp)
-target_link_libraries(gb_test_runner PRIVATE gb_core)
+target_link_libraries(gb_test_runner PRIVATE gb_core frontend_lib)
 set(NUKORA_GB_TEST_ROMS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/roms/game-boy-test-roms CACHE PATH
     "Folder with the unzipped c-sp/game-boy-test-roms release")
 if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
@@ -275,14 +296,16 @@ if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
   set_tests_properties(gb_blargg_cpu_instrs PROPERTIES TIMEOUT 300)
   add_test(NAME gb_blargg_mem_timing COMMAND gb_test_runner ${blargg}/mem_timing/mem_timing.gb --seconds 10 --quiet)
   add_test(NAME gb_blargg_mem_timing_2 COMMAND gb_test_runner ${blargg}/mem_timing-2/mem_timing.gb --seconds 10 --quiet)
-  # mooneye: every acceptance test and the MBC tests, but the PPU's (M30) and the
-  # boot tests for other models (Nukora is a DMG-CPU A/B/C: -dmg0, -mgb, -sgb, -S fail as expected).
+  # mooneye: every acceptance test and the MBC tests, but the boot tests for other
+  # models (Nukora is a DMG-CPU A/B/C: -dmg0, -mgb, -sgb, -S fail as expected) and
+  # the 5 PPU timing tests that do not pass yet (NOTES.md "Game Boy: the PPU (M30)").
   set(mooneye ${NUKORA_GB_TEST_ROMS_DIR}/mooneye-test-suite)
   file(GLOB_RECURSE NUKORA_GB_MOONEYE_ROMS CONFIGURE_DEPENDS
        ${mooneye}/acceptance/*.gb ${mooneye}/emulator-only/*.gb)
   foreach(rom ${NUKORA_GB_MOONEYE_ROMS})
     file(RELATIVE_PATH rel ${mooneye} ${rom})
-    if(rel MATCHES "^acceptance/ppu/" OR rel MATCHES "-(dmg0|mgb|sgb|sgb2|S)\\.gb$")
+    if(rel MATCHES "-(dmg0|mgb|sgb|sgb2|S)\\.gb$" OR
+       rel MATCHES "ppu/(lcdon_timing-GS|lcdon_write_timing-GS|stat_lyc_onoff|hblank_ly_scx_timing-GS|intr_2_mode0_timing_sprites)\\.gb$")
       continue()
     endif()
     string(REGEX REPLACE "^(acceptance|emulator-only)/" "" name ${rel})
@@ -402,7 +425,10 @@ endif()
 # ---- determinism and input recordings (the speedrun groundwork) ----
 # Each game here (whichever are present) is run three times and compared state by state.
 set(NUKORA_DETERMINISM_GAMES "")
-foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}")
+foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/rtc3test/rtc3test.gb"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb")
   if(EXISTS "${candidate}")
     list(APPEND NUKORA_DETERMINISM_GAMES "${candidate}")
   endif()

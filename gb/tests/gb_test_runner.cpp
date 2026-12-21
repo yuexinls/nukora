@@ -6,7 +6,8 @@
 
 // Runs a Game Boy test ROM and reads its verdict.
 //
-//   gb_test_runner <rom> [--seconds N] [--quiet]
+//   gb_test_runner <rom> [--seconds N] [--quiet] [--expect ref.png] [--png out.png]
+//                  [--keys down,down,a]
 //
 // blargg's ROMs print their results through the serial port and end with
 // "Passed" or "Failed" (cpu_instrs prints one line per sub-test, then
@@ -19,15 +20,34 @@
 // mooneye's ROMs end by executing LD B,B with the Fibonacci numbers 3, 5, 8,
 // 13, 21, 34 in B, C, D, E, H, L for a pass, or $42 in all six for a failure,
 // then loop; the registers are checked after every frame.
+//
+// --expect: the verdict is the screen instead, compared pixel by pixel with a
+// reference screenshot (the DMG shades as $FF, $AA, $55, $00), once the ROM
+// has executed LD B,B (dmg-acid2, mealybug-tearoom: the next finished frame)
+// or, for ROMs that never do, at the end of the given time. --png writes the
+// last frame. --keys presses buttons in turn (half a second apart, held for
+// 6 frames), for menus such as rtc3test's.
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
 
+#include "common/tests/png_read.h"
+#include "frontend/png.h"
 #include "gb/core/gameboy.h"
+
+namespace {
+std::vector<emu::u32> screen(emu::gb::GameBoy& gb) {
+  static const emu::u32 kShades[4] = {0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000};
+  std::vector<emu::u32> px(160 * 144);
+  for (size_t i = 0; i < px.size(); ++i) px[i] = kShades[gb.ppu().frame()[i] & 3];
+  return px;
+}
+}  // namespace
 
 int main(int argc, char** argv) {
   if (argc < 2) {
@@ -36,9 +56,29 @@ int main(int argc, char** argv) {
   }
   double seconds = 60;
   bool quiet = false;
+  std::string expect, png_out;
+  std::vector<emu::u8> keys;
   for (int i = 2; i < argc; ++i) {
     if (std::strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) seconds = std::atof(argv[++i]);
     else if (std::strcmp(argv[i], "--quiet") == 0) quiet = true;
+    else if (std::strcmp(argv[i], "--expect") == 0 && i + 1 < argc) expect = argv[++i];
+    else if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) png_out = argv[++i];
+    else if (std::strcmp(argv[i], "--keys") == 0 && i + 1 < argc) {
+      std::string list = argv[++i];
+      for (size_t at = 0; at <= list.size();) {
+        const size_t comma = std::min(list.find(',', at), list.size());
+        const std::string k = list.substr(at, comma - at);
+        using B = emu::gb::GameBoy::Button;
+        const emu::u8 bit = k == "a" ? B::A : k == "b" ? B::B : k == "start" ? B::Start : k == "select" ? B::Select
+                          : k == "up" ? B::Up : k == "down" ? B::Down : k == "left" ? B::Left : k == "right" ? B::Right : 0;
+        if (!bit) {
+          std::fprintf(stderr, "unknown key %s\n", k.c_str());
+          return 2;
+        }
+        keys.push_back(bit);
+        at = comma + 1;
+      }
+    }
   }
   std::ifstream in(argv[1], std::ios::binary);
   if (!in) {
@@ -53,6 +93,38 @@ int main(int argc, char** argv) {
     return 2;
   }
   const int frames = int(seconds * 4194304.0 / 70224.0);
+  if (!expect.empty()) {  // the screen decides
+    std::vector<emu::u32> want;
+    int w = 0, h = 0;
+    if (!png_read::load(expect, want, w, h) || w != 160 || h != 144) {
+      std::fprintf(stderr, "cannot read %s\n", expect.c_str());
+      return 2;
+    }
+    bool done = false;
+    for (int f = 0; f < frames && !done; ++f) {
+      emu::u8 held = 0;
+      for (size_t k = 0; k < keys.size(); ++k)
+        if (f >= 30 + int(k) * 30 && f < 36 + int(k) * 30) held = keys[k];
+      gb.set_buttons(held);
+      const emu::u64 end = gb.cycles() + emu::gb::GameBoy::kCyclesPerFrame;
+      while (gb.cycles() < end && !done) {
+        const auto& r = gb.cpu().regs();
+        if (!gb.cpu().halted() && gb.peek(r.pc) == 0x40) done = true;  // LD B,B
+        gb.cpu().step();
+      }
+    }
+    if (done) gb.run_frame(), gb.run_frame();  // (the frame being drawn, then a whole one)
+    const std::vector<emu::u32> got = screen(gb);
+    if (!png_out.empty()) emu::frontend::write_png(png_out, got.data(), 160, 144);
+    int diff = 0;
+    for (size_t i = 0; i < got.size(); ++i) diff += (got[i] & 0xFFFFFF) != (want[i] & 0xFFFFFF);
+    if (diff == 0) {
+      std::printf("%s: passed (the screen matches)\n", argv[1]);
+      return 0;
+    }
+    std::printf("%s: FAILED: %d pixels differ from %s\n", argv[1], diff, expect.c_str());
+    return 1;
+  }
   int verdict = 0;  // 1 passed, -1 failed
   int frame = 0;
   for (; frame < frames && verdict == 0; ++frame) {
@@ -79,6 +151,10 @@ int main(int argc, char** argv) {
     }
   }
   if (!quiet || verdict != 1) std::printf("%s", text.c_str());
+  if (!png_out.empty()) {
+    const std::vector<emu::u32> px = screen(gb);
+    emu::frontend::write_png(png_out, px.data(), 160, 144);
+  }
   const double emulated = frame * 70224.0 / 4194304.0;
   if (verdict == 1) {
     std::printf("\n%s: passed (%.1f emulated s)\n", argv[1], emulated);

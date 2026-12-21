@@ -78,6 +78,41 @@ Dialog {
                     checked: dialog.backend.screenshotsAsShown
                     onToggled: dialog.backend.screenshotsAsShown = checked
                 }
+                Label {
+                    text: qsTr("Game Boy")
+                    font.bold: true
+                    Layout.topMargin: 8
+                }
+                RowLayout {
+                    Label { text: qsTr("Palette") }
+                    ComboBox {
+                        objectName: "gbPalette"
+                        model: [qsTr("Green (the DMG's screen)"), qsTr("Grey"), qsTr("Game Boy Pocket")]
+                        currentIndex: dialog.backend.gbPalette
+                        onActivated: (i) => dialog.backend.gbPalette = i
+                    }
+                }
+                CheckBox {
+                    objectName: "gbGhosting"
+                    text: qsTr("LCD ghosting")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Blends each frame with the one before, as the Game Boy's slow screen did. Some games flicker sprites on purpose to look see-through: this shows them as intended.")
+                    checked: dialog.backend.gbGhosting
+                    onToggled: dialog.backend.gbGhosting = checked
+                }
+                CheckBox {
+                    objectName: "gbBootRom"
+                    readonly property bool found: dialog.visible && dialog.backend.gbBootRomFound()
+                    text: found ? qsTr("Show the Nintendo logo at start (dmg_boot.bin)")
+                                : qsTr("Show the Nintendo logo at start (needs dmg_boot.bin in the firmware folder)")
+                    enabled: found
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Runs the Game Boy's own start-up program from your firmware folder. Takes effect from the next game you start.")
+                    checked: found && dialog.backend.gbBootRom
+                    onToggled: dialog.backend.gbBootRom = checked
+                }
                 Item { Layout.fillHeight: true }
             }
 

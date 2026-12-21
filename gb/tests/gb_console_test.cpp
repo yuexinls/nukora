@@ -1,0 +1,183 @@
+// Copyright (c) 2026 Nukora
+// This Source Code Form is subject to the terms of the
+// Mozilla Public License, v. 2.0.
+// If a copy of the MPL was not distributed with this file,
+// You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// The Game Boy as the frontend sees it (GbConsole): found by the registry,
+// the picture in each palette, LCD ghosting, silence at the right rate, the
+// controls, the battery region (with the clock's footer), save states,
+// options, and what is refused.
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "common/tests/test_util.h"
+#include "frontend/cores.h"
+#include "gb/core/gb_console.h"
+
+using namespace emu;
+using emu::gb::GbConsole;
+
+namespace {
+
+const u8 kLogo[48] = {0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73, 0x00, 0x83, 0x00, 0x0C, 0x00, 0x0D,
+                      0x00, 0x08, 0x11, 0x1F, 0x88, 0x89, 0x00, 0x0E, 0xDC, 0xCC, 0x6E, 0xE6, 0xDD, 0xDD, 0xD9, 0x99,
+                      0xBB, 0xBB, 0x67, 0x63, 0x6E, 0x0E, 0xEC, 0xCC, 0xDD, 0xDC, 0x99, 0x9F, 0xBB, 0xB9, 0x33, 0x3E};
+
+std::vector<u8> make_rom(u8 type, u8 ram_code, const std::vector<u8>& code, u8 cgb = 0) {
+  std::vector<u8> rom(0x8000, 0x00);
+  std::memcpy(&rom[0x100], code.data(), code.size());
+  std::memcpy(&rom[0x104], kLogo, sizeof kLogo);
+  std::memcpy(&rom[0x134], "NUKORA TEST", 11);
+  rom[0x143] = cgb;
+  rom[0x147] = type;
+  rom[0x149] = ram_code;
+  return rom;
+}
+
+// Fills the BG map with tile 1 (all colour 3) and loops: a black screen.
+const std::vector<u8> kBlackScreen = {
+    0x00, 0xC3, 0x50, 0x01,  // NOP; JP $0150
+};
+std::vector<u8> black_rom(u8 type = 0x00, u8 ram = 0x00) {
+  std::vector<u8> rom = make_rom(type, ram, kBlackScreen);
+  const std::vector<u8> code = {
+      0xAF, 0xE0, 0x40,                    // XOR A; LDH (LCDC),A  (LCD off)
+      0x21, 0x10, 0x80, 0x06, 0x10,        // LD HL,$8010; LD B,16
+      0x3E, 0xFF, 0x22, 0x05, 0x20, 0xFC,  // LD A,$FF; LD (HL+),A; DEC B; JR NZ,-4  (tile 1)
+      0x21, 0x00, 0x98, 0x01, 0x00, 0x04,  // LD HL,$9800; LD BC,$0400
+      0x3E, 0x01, 0x22, 0x0B, 0x78, 0xB1, 0x20, 0xF8,  // LD A,1; LD (HL+),A; DEC BC; LD A,B; OR C; JR NZ
+      0x3E, 0x91, 0xE0, 0x40,              // LD A,$91; LDH (LCDC),A
+      0x18, 0xFE,                          // JR -2
+  };
+  std::memcpy(&rom[0x150], code.data(), code.size());
+  return rom;
+}
+
+void test_registry() {
+  CoreRegistry reg;
+  frontend::register_cores(reg);
+  const std::vector<u8> rom = black_rom();
+  std::string error;
+  const CoreEntry* e = reg.detect(rom.data(), rom.size(), "game.gb", error);
+  CHECK(e && e->info.id == "gb");
+  e = reg.detect(rom.data(), rom.size(), "game.nes", error);
+  CHECK(!e || e->info.id != "gb");
+}
+
+void test_picture_and_sound() {
+  GbConsole c;
+  std::string error;
+  const std::vector<u8> rom = black_rom();
+  CHECK(c.load(rom.data(), rom.size(), error));
+  CHECK(c.system().id == "gb");
+  CHECK(c.frame_rate() > 59.72 && c.frame_rate() < 59.73);
+  for (int i = 0; i < 10; ++i) c.run_frame();
+  VideoFrame v = c.video();
+  CHECK(v.width == 160 && v.height == 144 && v.display_width == 160);
+  CHECK_EQ(v.pixels[80 * 160 + 80], 0x0F380Fu);  // green, darkest
+  CHECK(c.set_option("palette", 1));
+  c.run_frame();
+  CHECK_EQ(c.video().pixels[0], 0x000000u);  // grey, darkest
+  // Ghosting: the first frame of a change is halfway.
+  CHECK(c.set_option("lcd_ghosting", 1));
+  CHECK(c.set_option("palette", 1));
+  c.run_frame();
+  CHECK_EQ(c.video().pixels[0], 0x000000u);  // (unchanged picture: stays)
+  // Silence, at 48000 samples a second.
+  std::vector<s16> buf(48000 * 2, 123);
+  size_t got = c.drain_audio(buf.data(), buf.size() / 2);
+  for (int i = 0; i < 60; ++i) c.run_frame();
+  got = c.drain_audio(buf.data(), buf.size() / 2);
+  CHECK(got > 48000 - 900 && got < 48000 + 900);  // ~ one second
+  CHECK(buf[0] == 0 && buf[1] == 0);
+  CHECK(!c.set_option("palette", 7));
+  CHECK_EQ(c.options().size(), 3u);
+}
+
+void test_controls_and_states() {
+  GbConsole c;
+  std::string error;
+  const std::vector<u8> rom = black_rom();
+  CHECK(c.load(rom.data(), rom.size(), error));
+  const auto ports = c.ports();
+  CHECK(ports.size() == 1 && ports[0].devices[0].inputs.size() == 8);
+  InputState in;
+  in.values[4] = 1;  // A
+  in.values[0] = 1;  // Right
+  in.values[1] = 1;  // Left (cancels Right)
+  c.set_input(0, in);
+  for (int i = 0; i < 5; ++i) c.run_frame();
+  std::vector<u8> state;
+  c.save_state(state);
+  CHECK(!state.empty());
+  for (int i = 0; i < 5; ++i) c.run_frame();
+  std::vector<u8> later;
+  c.save_state(later);
+  CHECK(c.load_state(state));
+  for (int i = 0; i < 5; ++i) c.run_frame();
+  std::vector<u8> again;
+  c.save_state(again);
+  CHECK(again == later);
+  CHECK(!c.load_state(std::vector<u8>(state.begin(), state.begin() + 20)));  // cut: refused, nothing changed
+  // Another game's state is refused.
+  GbConsole other;
+  std::vector<u8> rom2 = rom;
+  rom2[0x7FFF] = 1;
+  CHECK(other.load(rom2.data(), rom2.size(), error));
+  CHECK(!other.load_state(state));
+}
+
+void test_battery() {
+  GbConsole c;
+  std::string error;
+  c.set_clock_time(946728000);
+  const std::vector<u8> rom = black_rom(0x10, 0x03);  // MBC3 + clock + RAM + battery
+  CHECK(c.load(rom.data(), rom.size(), error));
+  bool found = false;
+  for (const MemoryRegion& r : c.memory_regions()) {
+    if (r.id != "sram") continue;
+    found = true;
+    CHECK(r.persistent && r.file_ext == "sav");
+    CHECK_EQ(r.size, 32u * 1024 + 48);
+    u64 stamp = 0;
+    for (int i = 0; i < 8; ++i) stamp |= u64(r.data[32 * 1024 + 40 + size_t(i)]) << (8 * i);
+    CHECK_EQ(stamp, 946728000u);
+  }
+  CHECK(found);
+  // Without a battery: the RAM is there, not persistent.
+  GbConsole d;
+  const std::vector<u8> rom2 = black_rom(0x02, 0x02);  // MBC1 + RAM
+  CHECK(d.load(rom2.data(), rom2.size(), error));
+  for (const MemoryRegion& r : d.memory_regions())
+    if (r.id == "sram") CHECK(!r.persistent && r.size == 8192);
+}
+
+void test_refusals() {
+  GbConsole c;
+  std::string error;
+  const std::vector<u8> cgb = make_rom(0x00, 0x00, kBlackScreen, 0xC0);
+  CHECK(!c.load(cgb.data(), cgb.size(), error));
+  CHECK(error.find("Game Boy Color") != std::string::npos);
+  const std::vector<u8> huc = make_rom(0xFF, 0x00, kBlackScreen);
+  CHECK(!c.load(huc.data(), huc.size(), error));
+  CHECK(error.find("HuC1") != std::string::npos);
+  CHECK(!c.loaded());
+  // A boot ROM that is not there: the game starts anyway.
+  CHECK(c.set_option("boot_rom", 1));
+  c.set_firmware_dir("/nonexistent");
+  const std::vector<u8> rom = black_rom();
+  CHECK(c.load(rom.data(), rom.size(), error));
+}
+
+}  // namespace
+
+int main() {
+  test_registry();
+  test_picture_and_sound();
+  test_controls_and_states();
+  test_battery();
+  test_refusals();
+  return test_exit_code("gb_console_test");
+}

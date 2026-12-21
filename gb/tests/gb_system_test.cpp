@@ -9,6 +9,7 @@
 // battery file's footer and catch-up), the MBC5 rumble motor, the joypad
 // (reading, its interrupt, waking from STOP), the boot ROM's hand-over,
 // refused cartridge types, and save states (a state reloaded runs the same).
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -57,6 +58,7 @@ void test_rtc() {
   std::string error;
   CHECK(c.load(make_rom(0x10, 0x03, {0x18, 0xFE}), error));  // MBC3+TIMER+RAM+BATTERY
   CHECK(c.has_rtc() && c.has_battery());
+  c.set_host_time(1'000'000);
   // Set 23:59:58, day 511.
   select_rtc(c, 0x08); c.write_ram(0xA000, 58);
   select_rtc(c, 0x09); c.write_ram(0xA000, 59);
@@ -86,16 +88,23 @@ void test_rtc() {
   tick_seconds(c, 2);
   latch(c);
   CHECK_EQ(rtc_read(c, 0x08), 0);
-  // The battery file: RAM + 48 bytes; loading it a day and 90 s later advances the clock.
+  // The battery file: RAM + 48 bytes, the footer stamped with the host's time
+  // (1,000,000 at power-on + the 5 emulated seconds since). A new console that
+  // finds it a day and 90 s later moves the clock on by as much.
   select_rtc(c, 0x0C); c.write_ram(0xA000, 0x00);
   select_rtc(c, 0x08); c.write_ram(0xA000, 10);
   c.write_rom(0x4000, 0x00);
   c.write_ram(0xA123, 0x42);
-  const std::vector<u8> file = c.battery_save(1'000'000);
-  CHECK_EQ(file.size(), 32u * 1024 + 48);
+  CHECK_EQ(c.save_size(), 32u * 1024 + 48);
+  const std::vector<u8> file(c.save_data(), c.save_data() + c.save_size());
+  u64 stamp = 0;
+  for (int i = 0; i < 8; ++i) stamp |= u64(file[32 * 1024 + 40 + size_t(i)]) << (8 * i);
+  CHECK_EQ(stamp, 1'000'005u);
   Cartridge d;
   CHECK(d.load(make_rom(0x10, 0x03, {0x18, 0xFE}), error));
-  CHECK(d.load_battery(file, 1'000'000 + 86400 + 90));
+  d.set_host_time(1'000'005 + 86400 + 90);
+  std::copy(file.begin(), file.end(), d.save_data());  // (what the frontend does)
+  d.sync_save();
   d.write_rom(0x0000, 0x0A);
   d.write_rom(0x4000, 0x00);
   CHECK_EQ(d.read_ram(0xA123), 0x42);
@@ -103,8 +112,10 @@ void test_rtc() {
   CHECK_EQ(rtc_read(d, 0x08), 40);  // 10 + 30
   CHECK_EQ(rtc_read(d, 0x09), 6);   // 5 + 1
   CHECK_EQ(rtc_read(d, 0x0B), 1);   // one day
-  // A file without the footer (or from a cart without a clock) still loads.
-  CHECK(d.load_battery(std::vector<u8>(32 * 1024, 0x11), 0));
+  // Taken in once: syncing again changes nothing.
+  d.sync_save();
+  latch(d);
+  CHECK_EQ(rtc_read(d, 0x08), 40);
 }
 
 void test_rumble_and_refusals() {

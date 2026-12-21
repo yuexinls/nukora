@@ -141,6 +141,7 @@ class Session {
   // A core option ({id, choice}): kept for every later load (and new cores),
   // and applied to the running console now (a core without it ignores it).
   void set_core_option(const std::string& id, int choice);
+  std::string firmware_folder() const { return firmware_dir(); }  // (where dmg_boot.bin and chip firmware go)
   int core_option(const std::string& id, int fallback) const {
     for (const auto& [k, v] : options_.core_options)
       if (k == id) return v;

@@ -36,8 +36,7 @@ constexpr u8 kIoReadMask[0x80] = {
 constexpr std::pair<u8, u8> kPostBootIo[] = {
     {0x10, 0x80}, {0x11, 0xBF}, {0x12, 0xF3}, {0x14, 0xBF}, {0x16, 0x3F}, {0x19, 0xBF}, {0x1A, 0x7F},
     {0x1C, 0x9F}, {0x1E, 0xBF}, {0x23, 0xBF}, {0x24, 0x77}, {0x25, 0xF3}, {0x26, 0x81},
-    {0x40, 0x91}, {0x47, 0xFC},
-};
+  };
 
 bool GameBoy::load(const std::vector<u8>& rom, std::string& error) {
   if (!cart_.load(rom, error)) return false;
@@ -57,9 +56,7 @@ bool GameBoy::set_boot_rom(const std::vector<u8>& boot) {
 void GameBoy::power_on() {
   cart_.reset();
   cpu_.reset();
-  vram_.fill(0);
   wram_.fill(0);
-  oam_.fill(0);
   hram_.fill(0);
   io_.fill(0);
   ie_ = 0;
@@ -74,9 +71,8 @@ void GameBoy::power_on() {
   dma_value_ = 0xFF;
   rumble_cycles_ = 0;
   rumble_level_ = 0;
-  dot_ = 0;
-  ly_ = 0;
   boot_mapped_ = !boot_rom_.empty();
+  ppu_.reset(!boot_mapped_);
   if (boot_mapped_) {  // the real thing: everything at zero, from $0000
     if_ = 0;
     timer_.reset(0);
@@ -96,8 +92,37 @@ void GameBoy::power_on() {
   r.sp = 0xFFFE;
   r.pc = 0x0100;
   timer_.reset(0xABC8);
+  boot_vram();
   p1_ = 0x00;  // (the boot ROM leaves both groups selected: P1 reads $CF)
   for (auto [reg, value] : kPostBootIo) io_[reg] = value;
+}
+
+// What the DMG boot ROM leaves in video RAM: the logo from the cartridge's
+// header ($0104-$0133), each nibble's 4 pixels doubled to 8 and written to two
+// rows (tiles 1-24 from $8010), the (R) tile (25), and the tile map that shows
+// them ($9904-$990F, $9910, $9924-$992F). Some test ROMs draw with them.
+void GameBoy::boot_vram() {
+  u8* vram = ppu_.vram();
+  int at = 0x0010;
+  for (int i = 0; i < 48; ++i) {
+    const u8 b = cart_.read_rom(u16(0x104 + i));
+    for (int half = 0; half < 2; ++half) {
+      const u8 nibble = u8(half ? (b & 0x0F) : (b >> 4));
+      u8 doubled = 0;
+      for (int bit = 0; bit < 4; ++bit)
+        if (nibble & (1 << bit)) doubled |= u8(3 << (bit * 2));
+      vram[at] = doubled;
+      vram[at + 2] = doubled;
+      at += 4;
+    }
+  }
+  static constexpr u8 kRegistered[8] = {0x3C, 0x42, 0xB9, 0xA5, 0xB9, 0xA5, 0x42, 0x3C};
+  for (int i = 0; i < 8; ++i) vram[0x0190 + i * 2] = kRegistered[i];
+  vram[0x1910] = 0x19;
+  for (int i = 0; i < 12; ++i) {
+    vram[0x1904 + i] = u8(1 + i);
+    vram[0x1924 + i] = u8(13 + i);
+  }
 }
 
 void GameBoy::set_buttons(u8 pressed) {
@@ -125,8 +150,13 @@ void GameBoy::update_joypad(u8 before) {
 
 void GameBoy::run_frame() {
   rumble_cycles_ = 0;
-  run_cycles(kCyclesPerFrame);
-  rumble_level_ = float(rumble_cycles_) / float(kCyclesPerFrame);
+  const u64 begin = cycles_, frames = ppu_.frames();
+  while (ppu_.frames() == frames) {
+    cpu_.step();
+    const u64 spent = cycles_ - begin;
+    if ((!ppu_.lcd_on() && spent >= kCyclesPerFrame) || spent >= 2 * kCyclesPerFrame) break;
+  }
+  rumble_level_ = float(rumble_cycles_) / float(cycles_ - begin);
 }
 
 void GameBoy::run_cycles(u64 m_cycles) {
@@ -141,7 +171,7 @@ void GameBoy::tick() {
   // OAM DMA: this cycle's byte, then a requested (re)start takes over.
   if (dma_active_) {
     dma_value_ = dma_source_read(u16(dma_src_ + dma_index_));
-    oam_[dma_index_] = dma_value_;
+    ppu_.oam()[dma_index_] = dma_value_;
     if (++dma_index_ == 160) dma_active_ = false;
   }
   if (dma_delay_ && --dma_delay_ == 0) {
@@ -163,18 +193,7 @@ void GameBoy::tick() {
       if_ |= Serial;
     }
   }
-  // The line counter (M30: the PPU).
-  if (io_[0x40] & 0x80) {
-    dot_ = u16(dot_ + 4);
-    if (dot_ >= 456) {
-      dot_ = u16(dot_ - 456);
-      if (++ly_ == 144) if_ |= VBlank;
-      if (ly_ == 154) ly_ = 0;
-    }
-  } else {
-    dot_ = 0;
-    ly_ = 0;
-  }
+  if_ |= ppu_.tick();
 }
 
 int GameBoy::bus_of(u16 addr) {
@@ -186,7 +205,7 @@ int GameBoy::bus_of(u16 addr) {
 u8 GameBoy::dma_source_read(u16 addr) {
   if (addr >= 0xE000) addr = u16(addr - 0x2000);  // ($E000-$FFFF: the WRAM behind the echo)
   if (addr < 0x8000) return cart_.read_rom(addr);
-  if (addr < 0xA000) return vram_[addr & 0x1FFF];
+  if (addr < 0xA000) return ppu_.vram()[addr & 0x1FFF];
   if (addr < 0xC000) return cart_.read_ram(addr);
   return wram_[addr & 0x1FFF];
 }
@@ -209,10 +228,10 @@ void GameBoy::write(u16 addr, u8 value) {
     if (bus && bus == bus_of(dma_src_ >= 0xE000 ? u16(dma_src_ - 0x2000) : dma_src_)) return;
   }
   if (addr < 0x8000) cart_.write_rom(addr, value);
-  else if (addr < 0xA000) vram_[addr & 0x1FFF] = value;
+  else if (addr < 0xA000) ppu_.cpu_write_vram(addr, value);
   else if (addr < 0xC000) cart_.write_ram(addr, value);
   else if (addr < 0xFE00) wram_[addr & 0x1FFF] = value;  // (and the echo at $E000-$FDFF)
-  else if (addr < 0xFEA0) oam_[addr - 0xFE00] = value;
+  else if (addr < 0xFEA0) ppu_.cpu_write_oam(u16(addr - 0xFE00), value);
   else if (addr < 0xFF00) {}  // unusable
   else if (addr < 0xFF80) write_io(addr, value);
   else if (addr < 0xFFFF) hram_[addr - 0xFF80] = value;
@@ -231,10 +250,10 @@ void GameBoy::stop() {
 u8 GameBoy::peek(u16 addr) {
   if (addr < 0x100 && boot_mapped_) return boot_rom_[addr];
   if (addr < 0x8000) return cart_.read_rom(addr);
-  if (addr < 0xA000) return vram_[addr & 0x1FFF];
+  if (addr < 0xA000) return ppu_.cpu_read_vram(addr);
   if (addr < 0xC000) return cart_.read_ram(addr);
   if (addr < 0xFE00) return wram_[addr & 0x1FFF];
-  if (addr < 0xFEA0) return oam_[addr - 0xFE00];
+  if (addr < 0xFEA0) return ppu_.cpu_read_oam(u16(addr - 0xFE00));
   if (addr < 0xFF00) return 0x00;  // unusable (DMG)
   if (addr < 0xFF80) return read_io(addr);
   if (addr < 0xFFFF) return hram_[addr - 0xFF80];
@@ -248,11 +267,9 @@ u8 GameBoy::read_io(u16 addr) {
     case 0xFF02: return u8(sc_ | 0x7E);
     case 0xFF04: case 0xFF05: case 0xFF06: case 0xFF07: return timer_.read(addr);
     case 0xFF0F: return u8(if_ | 0xE0);
-    case 0xFF41: {  // STAT (coarse until M30)
-      const u8 mode = !(io_[0x40] & 0x80) ? 0 : ly_ >= 144 ? 1 : dot_ < 80 ? 2 : dot_ < 252 ? 3 : 0;
-      return u8(0x80 | (io_[0x41] & 0x78) | (ly_ == io_[0x45] ? 0x04 : 0) | mode);
-    }
-    case 0xFF44: return ly_;
+    case 0xFF40: case 0xFF41: case 0xFF42: case 0xFF43: case 0xFF44: case 0xFF45:
+    case 0xFF47: case 0xFF48: case 0xFF49: case 0xFF4A: case 0xFF4B:
+      return ppu_.read(addr);
     case 0xFF46: return dma_reg_;
     default: return u8(io_[addr & 0x7F] | kIoReadMask[addr & 0x7F]);
   }
@@ -276,7 +293,10 @@ void GameBoy::write_io(u16 addr, u8 value) {
       break;
     case 0xFF04: case 0xFF05: case 0xFF06: case 0xFF07: timer_.write(addr, value); break;
     case 0xFF0F: if_ = u8(value & 0x1F); break;
-    case 0xFF44: break;  // LY: read-only
+    case 0xFF40: case 0xFF41: case 0xFF42: case 0xFF43: case 0xFF44: case 0xFF45:
+    case 0xFF47: case 0xFF48: case 0xFF49: case 0xFF4A: case 0xFF4B:
+      ppu_.write(addr, value);
+      break;
     case 0xFF46:
       dma_reg_ = value;
       dma_next_src_ = u16(value << 8);
@@ -295,9 +315,8 @@ void GameBoy::serialize(Archive& ar) {
   cart_.serialize(ar);
   cpu_.serialize(ar);
   timer_.serialize(ar);
-  ar.io(vram_);
+  ppu_.serialize(ar);
   ar.io(wram_);
-  ar.io(oam_);
   ar.io(hram_);
   ar.io(io_);
   ar.io(ie_);
@@ -315,8 +334,6 @@ void GameBoy::serialize(Archive& ar) {
   ar.io(dma_index_);
   ar.io(dma_src_);
   ar.io(dma_value_);
-  ar.io(dot_);
-  ar.io(ly_);
   ar.io(cycles_);
 }
 
