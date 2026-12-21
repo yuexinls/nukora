@@ -69,11 +69,15 @@ class Backend : public QObject {
   // NES: draw every sprite (no 8-per-line limit, so less flicker). Off by default.
   Q_PROPERTY(bool noSpriteLimit READ noSpriteLimit WRITE setNoSpriteLimit NOTIFY noSpriteLimitChanged)
   // Game Boy: the palette (0 green, 1 grey, 2 Pocket), LCD ghosting, and
-  // running dmg_boot.bin from the firmware folder (takes effect at the next
-  // game; gbBootRomFound() says whether the file is there).
+  // running dmg_boot.bin / cgb_boot.bin from the firmware folder (takes
+  // effect at the next game; gbBootRomFound(name) says whether the file is
+  // there). Game Boy Color: colour correction (on by default) and colourising
+  // original games through cgb_boot.bin (off by default; next game).
   Q_PROPERTY(int gbPalette READ gbPalette WRITE setGbPalette NOTIFY gbPaletteChanged)
   Q_PROPERTY(bool gbGhosting READ gbGhosting WRITE setGbGhosting NOTIFY gbGhostingChanged)
   Q_PROPERTY(bool gbBootRom READ gbBootRom WRITE setGbBootRom NOTIFY gbBootRomChanged)
+  Q_PROPERTY(bool gbColorCorrection READ gbColorCorrection WRITE setGbColorCorrection NOTIFY gbColorCorrectionChanged)
+  Q_PROPERTY(bool gbColorize READ gbColorize WRITE setGbColorize NOTIFY gbColorizeChanged)
   // F12 saves the picture at the size the screen shows it (scaling, TV shape
   // and smoothing as shown) instead of the console's own size. On by default.
   Q_PROPERTY(bool screenshotsAsShown READ screenshotsAsShown WRITE setScreenshotsAsShown NOTIFY screenshotsAsShownChanged)
@@ -138,7 +142,11 @@ class Backend : public QObject {
   void setGbGhosting(bool on);
   bool gbBootRom() const { return session_.core_option("boot_rom", 0) == 1; }
   void setGbBootRom(bool on);
-  Q_INVOKABLE bool gbBootRomFound() const;
+  Q_INVOKABLE bool gbBootRomFound(const QString& name = QStringLiteral("dmg_boot.bin")) const;
+  bool gbColorCorrection() const { return session_.core_option("color_correction", 1) == 1; }
+  void setGbColorCorrection(bool on);
+  bool gbColorize() const { return session_.core_option("colorize", 0) == 1; }
+  void setGbColorize(bool on);
   bool screenshotsAsShown() const { return screenshots_as_shown_; }
   void setScreenshotsAsShown(bool on);
   // The game picture's size on screen in device pixels, and its filtering
@@ -223,6 +231,8 @@ class Backend : public QObject {
   void gbPaletteChanged();
   void gbGhostingChanged();
   void gbBootRomChanged();
+  void gbColorCorrectionChanged();
+  void gbColorizeChanged();
   void screenshotsAsShownChanged();
   void fastForwardChanged();
   void slotChanged();

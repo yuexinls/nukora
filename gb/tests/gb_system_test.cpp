@@ -9,6 +9,8 @@
 // battery file's footer and catch-up), the MBC5 rumble motor, the joypad
 // (reading, its interrupt, waking from STOP), the boot ROM's hand-over,
 // refused cartridge types, and save states (a state reloaded runs the same).
+// The Game Boy Color's: WRAM and VRAM banks, general and H-blank DMA, the
+// speed switch.
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -230,6 +232,90 @@ void test_states() {
   CHECK(gb.peek(0xC000) == other.peek(0xC000));
 }
 
+void test_cgb() {
+  const std::vector<u8> code = {
+      0xAF, 0xE0, 0x40,                    // LCD off
+      0x3E, 0x02, 0xE0, 0x70,              // SVBK 2
+      0x3E, 0x22, 0xEA, 0x00, 0xD0,        //   ($D000) = $22
+      0x3E, 0x03, 0xE0, 0x70,              // SVBK 3
+      0x3E, 0x33, 0xEA, 0x00, 0xD0,        //   ($D000) = $33
+      0xAF, 0xE0, 0x70,                    // SVBK 0 (= bank 1)
+      0x3E, 0x11, 0xEA, 0x00, 0xD0,        //   ($D000) = $11
+      0x3E, 0x02, 0xE0, 0x70,              // SVBK 2
+      0xFA, 0x00, 0xD0, 0x47,              //   B = ($D000)
+      0x3E, 0x01, 0xE0, 0x4F,              // VBK 1
+      0x3E, 0x99, 0xEA, 0x00, 0x80,        //   ($8000) = $99
+      0xAF, 0xE0, 0x4F,                    // VBK 0
+      0x3E, 0x55, 0xEA, 0x00, 0x80,        //   ($8000) = $55
+      0x3E, 0x01, 0xE0, 0x4F,              // VBK 1
+      0xFA, 0x00, 0x80, 0x4F,              //   C = ($8000)
+      0xAF, 0xE0, 0x4F,                    // VBK 0
+      0x3E, 0x02, 0xE0, 0x51, 0xAF, 0xE0, 0x52,  // general DMA: $0200 ...
+      0x3E, 0x81, 0xE0, 0x53, 0xAF, 0xE0, 0x54,  //   ... to $8100,
+      0x3E, 0x01, 0xE0, 0x55,              //   2 blocks
+      0xF0, 0x55, 0x57,                    // D = HDMA5
+      0x3E, 0x01, 0xE0, 0x4D, 0x10, 0x00,  // KEY1 = 1; STOP (the speed switch)
+      0xF0, 0x4D, 0x5F,                    // E = KEY1
+      0x3E, 0x91, 0xE0, 0x40,              // LCD on
+      0x3E, 0x02, 0xE0, 0x51, 0x3E, 0x40, 0xE0, 0x52,  // H-blank DMA: $0240 ...
+      0x3E, 0x82, 0xE0, 0x53, 0xAF, 0xE0, 0x54,        //   ... to $8200,
+      0x3E, 0x81, 0xE0, 0x55,              //   2 blocks
+      0x18, 0xFE,                          // JR -2
+  };
+  std::vector<u8> rom = make_rom(0x00, 0x00, {0x00, 0xC3, 0x50, 0x01});  // JP $0150
+  rom[0x143] = 0x80;
+  std::memcpy(&rom[0x150], code.data(), code.size());
+  for (int i = 0; i < 0x80; ++i) rom[0x200 + i] = u8(i * 3 + 1);
+  GameBoy gb;
+  gb.set_model(GameBoy::Model::Cgb);
+  std::string error;
+  CHECK(gb.load(rom, error));
+  CHECK(gb.cgb_mode());
+  for (int i = 0; i < 5; ++i) gb.run_frame();
+  const auto& r = gb.cpu().regs();
+  CHECK_EQ(r.b, 0x22);  // WRAM bank 2 kept apart from 1 and 3
+  CHECK_EQ(r.c, 0x99);  // VRAM bank 1 kept apart from 0
+  CHECK_EQ(r.d, 0xFF);  // the general DMA done at once
+  CHECK_EQ(r.e, 0xFE);  // double speed, no switch armed
+  CHECK(gb.double_speed());
+  const u8* vram = gb.ppu().vram();
+  CHECK_EQ(vram[0x0000], 0x55);
+  CHECK_EQ(vram[0x2000], 0x99);
+  bool gdma = true, hdma = true;
+  for (int i = 0; i < 0x20; ++i) {
+    gdma = gdma && vram[0x100 + i] == rom[0x200 + i];
+    hdma = hdma && vram[0x200 + i] == rom[0x240 + i];
+  }
+  CHECK(gdma);
+  CHECK(hdma);  // (two lines' H-blanks)
+  CHECK_EQ(gb.peek(0xFF55), 0xFF);
+  // In double speed a frame is twice the CPU's M-cycles.
+  const u64 before = gb.cycles();
+  gb.run_frame();
+  const u64 spent = gb.cycles() - before;
+  CHECK(spent > 35000 && spent < 35200);
+  // A state keeps all of it.
+  std::vector<u8> state;
+  {
+    Archive save(state, Archive::Mode::Save);
+    gb.serialize(save);
+  }
+  GameBoy other;
+  other.set_model(GameBoy::Model::Cgb);
+  CHECK(other.load(rom, error));
+  {
+    Archive load(state, Archive::Mode::Load);
+    other.serialize(load);
+    CHECK(load.ok());
+  }
+  CHECK(other.double_speed());
+  CHECK_EQ(other.ppu().vram()[0x2000], 0x99);
+  // A Color-only game is refused on the DMG.
+  rom[0x143] = 0xC0;
+  GameBoy dmg;
+  CHECK(!dmg.load(rom, error));
+}
+
 }  // namespace
 
 int main() {
@@ -238,5 +324,6 @@ int main() {
   test_joypad();
   test_boot_rom();
   test_states();
+  test_cgb();
   return test_exit_code("gb_system_test");
 }

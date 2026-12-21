@@ -43,7 +43,8 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 28. SM83 CPU (gb/core/sm83.*) | done; user-verified on Windows (ctest). Here: SingleStepTests sm83 500,000/500,000 (registers, memory, every M-cycle); blargg cpu_instrs (all 11, 53.5 emulated s) and instr_timing; 32 of mooneye's 75 acceptance tests already (all the CPU timing ones and the timer), see "Game Boy: the SM83 (M28)". Not playable yet (no picture) |
 | 29. GB system without picture or sound | done; user-verified on Windows (ctest). Here: MBC1 (+ MBC1M multicarts), MBC2, MBC3 (+ RTC, MBC30), MBC5 (+ rumble), OAM DMA, joypad, STOP, optional DMG boot ROM, the DMG's post-boot I/O; mooneye 82/82 of the tests that need no PPU (all acceptance but ppu/ and other models' boot tests, and all of emulator-only's MBC tests), blargg mem_timing and mem_timing-2, gb_system_test. See "Game Boy: the system (M29)" |
 | 30. DMG PPU + first playable Game Boy | done; the user played Pokémon Red and Link's Awakening on Windows ("work like a charm"). Here: pixel-FIFO PPU (gb/core/ppu.*), GbConsole (gb/core/gb_console.*) registered for .gb, palettes (green/grey/Pocket), LCD ghosting, optional dmg_boot.bin, .sav with the MBC3 clock footer (VBA-M/BGB/mGBA layout). dmg-acid2 pixel-perfect; mooneye 92 (10 of the 12 PPU tests, after reading the tests' sources with the user's OK); blargg halt_bug, mbc3-tester, rtc3test (all 3) by screenshot; mealybug 1 of 24; determinism_test with 3 GB ROMs. See "Game Boy: the PPU (M30)". **Not yet run on Windows; no commercial game tried here** |
-| 31. DMG APU | done in the sandbox: gb/core/apu.* (2 squares + sweep, wave, noise, frame sequencer from DIV bit 4, every quirk blargg checks), GbConsole sound at 48 kHz; blargg dmg_sound 12/12 + the combined ROM by screenshot; a 440 Hz pitch check; the games' openings recorded to WAV for the user to listen to. See "Game Boy: the APU (M31)". **Not yet heard on Windows** |
+| 31. DMG APU | done; user-verified on Windows (ctest, listening); the user on Windows: the sound "seems to be working perfectly", and the 7 tests that failed with the M30 zip (the misplaced screenshot tests) pass. Here: gb/core/apu.* (2 squares + sweep, wave, noise, frame sequencer from DIV bit 4, every quirk blargg checks), GbConsole sound at 48 kHz; blargg dmg_sound 12/12 + the combined ROM by screenshot; a 440 Hz pitch check; the games' openings recorded to WAV for the user to listen to. See "Game Boy: the APU (M31)". **Not yet heard on Windows** |
+| 32. Game Boy Color | done here: double speed, WRAM/VRAM banks, general and H-blank DMA, KEY0/KEY1/RP/SVBK/FF72-75, the CGB PPU (palette RAM, BG attributes, OAM-order and BG-priority rules, compatibility mode), the CGB APU differences (PCM12/34, wave RAM, lengths at power-off), system "gbc" (.gbc and every game with the Color flag), colour correction (on by default), colourising DMG games through cgb_boot.bin (off by default; disabled in Settings without the file). cgb-acid2 pixel-perfect, cgb-acid-hell 2 pixels off, blargg cpu_instrs/instr_timing/interrupt_time/halt_bug/cgb_sound (+12 singles) on the CGB, mooneye's 5 CGB tests, 7 SameSuite tests, mealybug 1 (CGB). See "Game Boy: the Color (M32)". **Not yet run on Windows; no Color game tried (none here)** |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -70,7 +71,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (378 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (398 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -1375,14 +1376,74 @@ games for regressions.
   gb_console_test's tone check (channel 1 at value 1750: 439.8 Hz measured
   from the output's zero crossings, both sides equal, silence when NR52 is
   off). gb_play (not a test) writes a ROM's sound to a WAV.
-- Not yet: SameSuite's APU tests (made for the CGB: M32); the CGB's own APU
-  differences (wave RAM always reachable, PCM12/PCM34) in M32.
+- SameSuite's APU tests: see M32 (most still fail; they check sub-M-cycle
+  channel timing that only SameBoy models).
 - Found while registering: the M30 screenshot tests (gb_dmg_acid2,
   gb_blargg_halt_bug, gb_mbc3_tester, gb_rtc3test_*, gb_mealybug_*) had been
   inserted into the NES blargg section of CMakeLists.txt (a first-match edit),
   so they never ran in ctest (here: the NES ROMs are absent; on the user's
   machine they would have run with a broken path). Moved into the Game Boy
   block; all pass.
+
+## Game Boy: the Color (M32)
+- Model: GameBoy::set_model(Dmg | Cgb) before load. A CGB boot ROM is 0x900
+  bytes (mapped at $0000-$00FF and $0200-$08FF); it runs in CGB mode until
+  it writes KEY0 and unmaps itself, which sets compatibility mode for a DMG
+  game (KEY0 bit 2). Without one, the hand-over state: A=$11 F=$80 B=0 C=0,
+  then for a Color game D=$FF E=$56 H=0 L=$0D, for a DMG game D=0 E=8 H=0
+  L=$7C and B = the title's checksum when the licensee is Nintendo (mooneye
+  boot_regs-cgb); P1 $FF; NR52 $F1; DIV counter $2674 (the only value that
+  passes boot_div-cgbABCDE, swept). A DMG game without the boot ROM gets the
+  boot ROM's palettes for a title it does not know (BG $7FFF $1BEF $6180 $0000,
+  sprites $7FFF $421F $1CF2 $0000) with BCPS/OCPS left at $88/$90 (boot_hwio-C);
+  the mealybug CGB screenshots are of exactly these colours.
+- Registers: VBK, SVBK (0 = bank 1), KEY1 (STOP with bit 0 set switches speed:
+  a 2050 M-cycle pause), HDMA1-5, RP (no infrared: bit 1 reads 1), FF72/73
+  (read/write), FF74 (CGB mode only), FF75 (bits 4-6), PCM12/34. In
+  compatibility mode the Color-only registers read $FF and ignore writes;
+  BCPD/OCPD too (unused_hwio-C), VBK reads $FE.
+- Double speed: the CPU, the timer/DIV, serial and OAM DMA run at 2x; the
+  PPU gets 2 dots per M-cycle instead of 4; the APU's frame sequencer moves to
+  DIV bit 5 (counter bit 13) and its mixing stays on real time; the RTC counts
+  real time. run_frame's LCD-off / safety limits count real time too.
+- DMA: general DMA copies everything at once (the CPU waits 8 M-cycles per
+  16 bytes, 16 in double speed: the same real time); H-blank DMA copies
+  16 bytes each time a visible line's mode 0 starts, also at once when
+  started with the LCD off or in mode 0; writing bit 7 = 0 stops it (HDMA5
+  then reads bit 7 set with the blocks left). Source/destination masks per
+  gdma_addr_mask.
+- PPU: frames are u16 now (DMG: the shade 0-3; CGB hardware: $8000 |
+  BGR555). Palette RAM 2 x 64 bytes, auto-increment even when a write is
+  blocked in mode 3 (blocking_bgpi_increase). BG attributes from VRAM bank 1
+  (palette, bank, X/Y flip, priority); sprites: bank bit 3, palette bits 0-2;
+  OAM order decides overlaps in CGB mode (OPRI bit 0 = 0). Priority: LCDC
+  bit 0 off = sprites always on top; else BG attribute priority or OAM bit 7
+  puts a non-zero BG colour over the sprite. Compatibility mode: the DMG
+  palettes index the colours of BG palette 0 / OBJ palettes 0 and 1. On the
+  CGB the mode-2 STAT source at line 144 rises an M-cycle before V-blank
+  (vblank_stat_intr-C).
+- Frontend: GbConsole(color) is "gb" or "gbc"; the registry sends .gbc and any
+  ROM with $0143 bit 7 to "gbc" (an original game named .gbc too), others to
+  "gb". "gbc" refuses nothing; "gb" refuses Color-only games by name. Colour
+  correction: byuu's formula (R = 26r+4g+2b, G = 24g+8b, B = 6r+4g+22b,
+  capped at 960, /4); off = (x << 3 | x >> 2). "colorize" (on "gb") runs the
+  game on the CGB model through cgb_boot.bin when the file is there (2304
+  bytes), else as a DMG. Settings: "Game Boy Color: colour correction",
+  "Colourise Game Boy games (cgb_boot.bin)" (disabled with its reason when
+  the file is missing). Box art: "Nintendo - Game Boy Color". States carry the
+  model (a colourised state does not load into the DMG game and back).
+  State version 2.
+- gb_test_runner: --model dmg|cgb (default: the CGB for Color-only ROMs);
+  CGB screenshots compare as (x << 3 | x >> 2), as the references were made.
+- Still failing on the CGB: cgb-acid-hell (2 pixels at x 80 lines 68-69);
+  SameSuite dma/hdma_lcd_off and hdma_mode0 (an H-blank DMA started in
+  ways the docs do not describe: reading SameSuite's sources would settle
+  them, needs the user's OK), interrupt/ei_delay_halt (no verdict), the two
+  SGB tests (no SGB), and most of SameSuite's APU tests (sub-M-cycle channel
+  timing; most emulators fail them); mealybug on the CGB 1 of 27, as on the
+  DMG (task: mid-line writes).
+- Not tested here: double speed and HDMA in real games, the colourisation
+  palettes (needs cgb_boot.bin), the CGB boot ROM's hand-over timing.
 
 ## The name (after M27)
 - The project was called Nemu (a working title) until v0.5.0; the user named it

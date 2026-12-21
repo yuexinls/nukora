@@ -7,7 +7,8 @@
 // The Game Boy as the frontend sees it (GbConsole): found by the registry,
 // the picture in each palette, LCD ghosting, silence at the right rate, the
 // controls, the battery region (with the clock's footer), save states,
-// options, and what is refused.
+// options, and what is refused. The Game Boy Color: which games go to it,
+// its colours (raw and corrected), and colourising without cgb_boot.bin.
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -42,10 +43,14 @@ std::vector<u8> make_rom(u8 type, u8 ram_code, const std::vector<u8>& code, u8 c
 const std::vector<u8> kBlackScreen = {
     0x00, 0xC3, 0x50, 0x01,  // NOP; JP $0150
 };
-std::vector<u8> black_rom(u8 type = 0x00, u8 ram = 0x00) {
-  std::vector<u8> rom = make_rom(type, ram, kBlackScreen);
+std::vector<u8> black_rom(u8 type = 0x00, u8 ram = 0x00, u8 cgb = 0x00) {
+  std::vector<u8> rom = make_rom(type, ram, kBlackScreen, cgb);
   const std::vector<u8> code = {
       0xAF, 0xE0, 0x40,                    // XOR A; LDH (LCDC),A  (LCD off)
+      // (On a Color: BG palette 0, colour 3 = pure red $001F. Ignored on a DMG.)
+      0x3E, 0x86, 0xE0, 0x68,              // LD A,$86; LDH (BCPS),A
+      0x3E, 0x1F, 0xE0, 0x69,              // LD A,$1F; LDH (BCPD),A
+      0xAF, 0xE0, 0x69,                    // XOR A; LDH (BCPD),A
       0x21, 0x10, 0x80, 0x06, 0x10,        // LD HL,$8010; LD B,16
       0x3E, 0xFF, 0x22, 0x05, 0x20, 0xFC,  // LD A,$FF; LD (HL+),A; DEC B; JR NZ,-4  (tile 1)
       0x21, 0x00, 0x98, 0x01, 0x00, 0x04,  // LD HL,$9800; LD BC,$0400
@@ -66,6 +71,49 @@ void test_registry() {
   CHECK(e && e->info.id == "gb");
   e = reg.detect(rom.data(), rom.size(), "game.nes", error);
   CHECK(!e || e->info.id != "gb");
+  // Colour games (dual-mode or Color-only) go to "gbc", whatever the extension.
+  const std::vector<u8> dual = black_rom(0, 0, 0x80), only = black_rom(0, 0, 0xC0);
+  e = reg.detect(dual.data(), dual.size(), "game.gb", error);
+  CHECK(e && e->info.id == "gbc");
+  e = reg.detect(only.data(), only.size(), "game.gbc", error);
+  CHECK(e && e->info.id == "gbc");
+  e = reg.detect(rom.data(), rom.size(), "game.gbc", error);  // (an original game named .gbc)
+  CHECK(e && e->info.id == "gbc");
+}
+
+void test_color() {
+  GbConsole c(true);
+  std::string error;
+  const std::vector<u8> rom = black_rom(0, 0, 0xC0);
+  CHECK(c.load(rom.data(), rom.size(), error));
+  CHECK(c.system().id == "gbc");
+  for (int i = 0; i < 10; ++i) c.run_frame();
+  CHECK_EQ(c.video().pixels[80 * 160 + 80], 0xC9002Eu);  // red as the Color's screen showed it
+  CHECK(c.set_option("color_correction", 0));
+  CHECK_EQ(c.video().pixels[80 * 160 + 80], 0xFF0000u);  // raw
+  // Save states carry the Color's state (palettes, banks).
+  std::vector<u8> state;
+  c.save_state(state);
+  GbConsole d(true);
+  CHECK(d.set_option("color_correction", 0));
+  CHECK(d.load(rom.data(), rom.size(), error));
+  CHECK(d.load_state(state));
+  d.run_frame();
+  CHECK_EQ(d.video().pixels[80 * 160 + 80], 0xFF0000u);
+  // An original game on "gbc" runs in compatibility mode: the DMG shades through grey.
+  GbConsole e(true);
+  const std::vector<u8> dmg = black_rom();
+  CHECK(e.load(dmg.data(), dmg.size(), error));
+  CHECK(e.set_option("color_correction", 0));
+  for (int i = 0; i < 10; ++i) e.run_frame();
+  CHECK_EQ(e.video().pixels[80 * 160 + 80], 0x000000u);
+  // Colourising without cgb_boot.bin: off, the game runs as on a DMG (green).
+  GbConsole f;
+  CHECK(f.set_option("colorize", 1));
+  f.set_firmware_dir("/nonexistent");
+  CHECK(f.load(dmg.data(), dmg.size(), error));
+  for (int i = 0; i < 10; ++i) f.run_frame();
+  CHECK_EQ(f.video().pixels[80 * 160 + 80], 0x0F380Fu);
 }
 
 void test_picture_and_sound() {
@@ -94,7 +142,7 @@ void test_picture_and_sound() {
   got = c.drain_audio(buf.data(), buf.size() / 2);
   CHECK(got > 48000 - 900 && got < 48000 + 900);  // ~ one second
   CHECK(!c.set_option("palette", 7));
-  CHECK_EQ(c.options().size(), 3u);
+  CHECK_EQ(c.options().size(), 5u);
 }
 
 // Channel 1 playing an A: frequency value 1750, 131072 / (2048 - 1750) = 439.8 Hz,
@@ -224,6 +272,7 @@ int main() {
   test_registry();
   test_picture_and_sound();
   test_tone();
+  test_color();
   test_controls_and_states();
   test_battery();
   test_refusals();

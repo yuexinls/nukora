@@ -103,15 +103,37 @@ Dialog {
                 }
                 CheckBox {
                     objectName: "gbBootRom"
-                    readonly property bool found: dialog.visible && dialog.backend.gbBootRomFound()
-                    text: found ? qsTr("Show the Nintendo logo at start (dmg_boot.bin)")
-                                : qsTr("Show the Nintendo logo at start (needs dmg_boot.bin in the firmware folder)")
+                    readonly property bool found: dialog.visible && (dialog.backend.gbBootRomFound("dmg_boot.bin")
+                                                                      || dialog.backend.gbBootRomFound("cgb_boot.bin"))
+                    text: found ? qsTr("Show the Nintendo logo at start (dmg_boot.bin / cgb_boot.bin)")
+                                : qsTr("Show the Nintendo logo at start (needs dmg_boot.bin or cgb_boot.bin in the firmware folder)")
                     enabled: found
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
-                    ToolTip.text: qsTr("Runs the Game Boy's own start-up program from your firmware folder. Takes effect from the next game you start.")
+                    ToolTip.text: qsTr("Runs the Game Boy's own start-up program from your firmware folder: dmg_boot.bin for Game Boy games, cgb_boot.bin for Game Boy Color games. Takes effect from the next game you start.")
                     checked: found && dialog.backend.gbBootRom
                     onToggled: dialog.backend.gbBootRom = checked
+                }
+                CheckBox {
+                    objectName: "gbColorCorrection"
+                    text: qsTr("Game Boy Color: colour correction")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Shows Game Boy Color colours as its screen did: softer and slightly mixed. Off: the raw colours, brighter and more saturated.")
+                    checked: dialog.backend.gbColorCorrection
+                    onToggled: dialog.backend.gbColorCorrection = checked
+                }
+                CheckBox {
+                    objectName: "gbColorize"
+                    readonly property bool found: dialog.visible && dialog.backend.gbBootRomFound("cgb_boot.bin")
+                    text: found ? qsTr("Colourise Game Boy games (cgb_boot.bin)")
+                                : qsTr("Colourise Game Boy games (needs cgb_boot.bin in the firmware folder)")
+                    enabled: found
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Plays original Game Boy games as a Game Boy Color would: its start-up program picks colours for many of Nintendo's games (other games get a default set). Takes effect from the next game you start.")
+                    checked: found && dialog.backend.gbColorize
+                    onToggled: dialog.backend.gbColorize = checked
                 }
                 Item { Layout.fillHeight: true }
             }

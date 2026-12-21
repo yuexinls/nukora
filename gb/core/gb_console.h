@@ -16,24 +16,26 @@
 
 namespace emu::gb {
 
-// The Game Boy as frontends see it (common/console.h): 160 x 144 square
-// pixels at 59.73 frames a second; one controller; the cartridge's battery
-// RAM (with the MBC3 clock's footer) as "<game>.sav"; save states. Sound:
-// the APU's 131072 Hz resampled to 48 kHz.
+// The Game Boy and the Game Boy Color as frontends see them
+// (common/console.h): two systems, "gb" (original games) and "gbc" (games
+// with the Color flag, dual-mode ones included). 160 x 144 square pixels at
+// 59.73 frames a second; one controller; the cartridge's battery RAM (with
+// the MBC3 clock's footer) as "<game>.sav"; save states. Sound: the APU's
+// 131072 Hz resampled to 48 kHz.
 //
 // Options: the palette the four shades are shown in (green as the DMG's
 // screen, grey, or the Game Boy Pocket's), LCD ghosting (each frame blended
 // with the one before, as the slow LCD did: some games flicker sprites on
-// purpose for transparency), and whether to run the DMG boot ROM
-// (dmg_boot.bin from the firmware folder) for the logo.
-//
-// Game Boy Color games come in M32 (the ones that need a Color are refused
-// by name).
+// purpose for transparency), whether to run the boot ROM for the logo
+// (dmg_boot.bin / cgb_boot.bin from the firmware folder), colour correction
+// (the Color's 15-bit colours as its screen showed them, or raw), and
+// colourising original games as a Game Boy Color does (runs cgb_boot.bin,
+// which picks a palette by the game's title; without the file, off).
 class GbConsole final : public Console {
  public:
   static constexpr int kOutputHz = 48000;
 
-  GbConsole();
+  explicit GbConsole(bool color = false);
 
   const SystemInfo& system() const override;
   bool load(const u8* data, size_t size, std::string& error) override;
@@ -73,7 +75,11 @@ class GbConsole final : public Console {
   u32 rom_hash_ = 0;
   int palette_ = 0;     // 0 green, 1 grey, 2 Pocket
   int ghosting_ = 0;    // 0 off, 1 on
-  int boot_choice_ = 0; // 0 skip, 1 run dmg_boot.bin if present
+  int boot_choice_ = 0; // 0 skip, 1 run the boot ROM if present
+  int correction_ = 1;  // colour correction: 0 raw, 1 as the screen showed them
+  int colorize_ = 0;    // DMG games on CGB hardware with cgb_boot.bin's palettes
+  bool color_ = false;  // the "gbc" system
+  std::vector<u8> read_firmware(const char* name) const;
   std::string firmware_dir_;
   s64 clock_time_ = 0;
   bool fixed_clock_ = false;

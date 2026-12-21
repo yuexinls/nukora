@@ -37,8 +37,15 @@ constexpr int kVramLockDot = 80;
 void Ppu::reset(bool post_boot) {
   vram_.fill(0);
   oam_.fill(0);
-  frame_.fill(0);
-  back_.fill(0);
+  frame_.fill(white());
+  back_.fill(white());
+  vram_bank_ = 0;
+  bcps_ = ocps_ = 0;
+  opri_ = cgb_mode_ ? 0 : 1;
+  bg_pal_.fill(0xFF);  // (white until a game sets them)
+  obj_pal_.fill(0xFF);
+  hblank_event_ = false;
+  fetch_attr_ = 0;
   lcdc_ = stat_ = scy_ = scx_ = lyc_ = wy_ = wx_ = 0;
   bgp_ = 0xFC;
   obp0_ = obp1_ = 0xFF;
@@ -70,11 +77,21 @@ void Ppu::reset(bool post_boot) {
   }
 }
 
-u8 Ppu::tick() {
+void Ppu::compat_palettes(const u16 (&bg)[4], const u16 (&obj0)[4], const u16 (&obj1)[4]) {
+  for (int i = 0; i < 4; ++i) {
+    bg_pal_[i * 2] = u8(bg[i]), bg_pal_[i * 2 + 1] = u8(bg[i] >> 8);
+    obj_pal_[i * 2] = u8(obj0[i]), obj_pal_[i * 2 + 1] = u8(obj0[i] >> 8);
+    obj_pal_[8 + i * 2] = u8(obj1[i]), obj_pal_[8 + i * 2 + 1] = u8(obj1[i] >> 8);
+  }
+  bcps_ = 0x88;  // (where the boot ROM's auto-incrementing writes left the indexes)
+  ocps_ = 0x90;
+}
+
+u8 Ppu::tick(int dots) {
   irq_ = irq_pending_ ? u8(IrqStat) : u8(0);
   irq_pending_ = false;
   if (lcdc_ & 0x80)
-    for (int i = 0; i < 4; ++i) dot();
+    for (int i = 0; i < dots; ++i) dot();
   return irq_;
 }
 
@@ -140,6 +157,7 @@ void Ppu::start_mode3() {
   fetch_step_ = 0;
   fetch_x_ = 0;
   fetch_window_ = false;
+  fetch_attr_ = 0;
   initial_delay_ = u8(kFirstFetchDots + kPixelLatency);
   sprite_step_ = 0;
   sprite_wait_ = false;
@@ -197,9 +215,9 @@ void Ppu::mode3_dot() {
   output_pixel();
 }
 
-u8 Ppu::tile_byte(u8 tile, int row, bool high, bool use_8000) const {
+u8 Ppu::tile_byte(u8 tile, int row, bool high, bool use_8000, int bank) const {
   const int base = use_8000 ? tile * 16 : 0x1000 + s8(tile) * 16;
-  return vram_[(base + row * 2 + (high ? 1 : 0)) & 0x1FFF];
+  return vram_[size_t(bank) * 0x2000 + size_t((base + row * 2 + (high ? 1 : 0)) & 0x1FFF)];
 }
 
 void Ppu::fetcher_step() {
@@ -208,7 +226,9 @@ void Ppu::fetcher_step() {
     return;
   }
   const bool use_8000 = lcdc_ & 0x10;
-  const int row = fetch_window_ ? (window_line_ & 7) : ((ly_ + scy_) & 7);
+  int row = fetch_window_ ? (window_line_ & 7) : ((ly_ + scy_) & 7);
+  if (fetch_attr_ & 0x40) row = 7 - row;  // (CGB: Y flip)
+  const int bank = (fetch_attr_ >> 3) & 1;
   switch (fetch_step_) {
     case 1: {
       int map, x, y;
@@ -221,16 +241,18 @@ void Ppu::fetcher_step() {
         x = (fetch_x_ + scx_ / 8) & 31;
         y = (ly_ + scy_) & 0xFF;
       }
-      fetch_tile_ = vram_[map + (y / 8) * 32 + x];
+      fetch_tile_ = vram_[size_t(map + (y / 8) * 32 + x)];
+      fetch_attr_ = cgb_mode_ ? vram_[0x2000 + size_t(map + (y / 8) * 32 + x)] : 0;
       break;
     }
-    case 3: fetch_low_ = tile_byte(fetch_tile_, row, false, use_8000); break;
-    case 5: fetch_high_ = tile_byte(fetch_tile_, row, true, use_8000); break;
+    case 3: fetch_low_ = tile_byte(fetch_tile_, row, false, use_8000, bank); break;
+    case 5: fetch_high_ = tile_byte(fetch_tile_, row, true, use_8000, bank); break;
     case 6:
       if (bg_size_ != 0) return;  // wait for the FIFO to empty
       for (int b = 0; b < 8; ++b) {
-        const int bit = 7 - b;
-        bg_fifo_[b] = {u8(((fetch_high_ >> bit) & 1) << 1 | ((fetch_low_ >> bit) & 1)), 0, 0, 0};
+        const int bit = (fetch_attr_ & 0x20) ? b : 7 - b;  // (CGB: X flip)
+        bg_fifo_[b] = {u8(((fetch_high_ >> bit) & 1) << 1 | ((fetch_low_ >> bit) & 1)), u8(fetch_attr_ & 7),
+                       u8(fetch_attr_ >> 7), 0};
       }
       bg_head_ = 0;
       bg_size_ = 8;
@@ -252,13 +274,18 @@ void Ppu::fetch_sprite_step() {
   u8 tile = s.tile;
   if (height == 16) tile = u8((tile & 0xFE) | (row >= 8 ? 1 : 0));
   row &= 7;
-  const u8 low = vram_[tile * 16 + row * 2], high = vram_[tile * 16 + row * 2 + 1];
+  const size_t bank = cgb_mode_ && (s.attr & 0x08) ? 0x2000 : 0;
+  const u8 low = vram_[bank + size_t(tile * 16 + row * 2)], high = vram_[bank + size_t(tile * 16 + row * 2 + 1)];
+  const bool oam_order = cgb_hw_ && !(opri_ & 1);
   for (int c = 0; c < 8; ++c) {
     const int bit = (s.attr & 0x20) ? c : 7 - c;
     const u8 color = u8(((high >> bit) & 1) << 1 | ((low >> bit) & 1));
     const int i = int(s.x) - 8 + c - int(lx_);
-    if (i < 0 || i >= 8 || obj_fifo_[i].color != 0) continue;  // (an earlier sprite wins)
-    obj_fifo_[i] = {color, u8((s.attr >> 4) & 1), u8((s.attr >> 7) & 1), 0};
+    if (i < 0 || i >= 8 || color == 0) continue;
+    // An earlier sprite wins (DMG: X order, as fetched); on the CGB the lower OAM index.
+    if (obj_fifo_[i].color != 0 && !(oam_order && s.index < obj_fifo_[i].index)) continue;
+    const u8 palette = cgb_mode_ ? u8(s.attr & 7) : u8((s.attr >> 4) & 1);
+    obj_fifo_[i] = {color, palette, u8((s.attr >> 7) & 1), s.index};
   }
 }
 
@@ -284,18 +311,40 @@ void Ppu::output_pixel() {
   const Pixel obj = obj_fifo_[0];
   for (int i = 0; i < 7; ++i) obj_fifo_[i] = obj_fifo_[i + 1];
   obj_fifo_[7] = {};
-  const u8 bg_color = (lcdc_ & 0x01) ? bg.color : 0;
-  u8 shade = (lcdc_ & 0x01) ? u8((bgp_ >> (bg_color * 2)) & 3) : 0;
-  if (obj.color && (lcdc_ & 0x02) && !(obj.priority && bg_color)) {
-    const u8 pal = obj.palette ? obp1_ : obp0_;
-    shade = u8((pal >> (obj.color * 2)) & 3);
-  }
-  back_[ly_ * kWidth + lx_] = shade;
+  back_[ly_ * kWidth + lx_] = mix(bg, obj);
   if (lx_ + 1 == kWidth) last_mode3_dots_ = u16(dot_ - mode3_start_dot_ + 1);
   if (++lx_ == kWidth) {  // (the last pixel: mode 0; the mode-0 interrupt rose 3 dots ago)
     mode_ = 0;
     drawing_ = false;
+    hblank_event_ = true;
   }
+}
+
+u16 Ppu::color(const std::array<u8, 64>& ram, int palette, int index) const {
+  const size_t at = size_t(palette * 8 + index * 2);
+  return u16(0x8000 | ((ram[at + 1] << 8 | ram[at]) & 0x7FFF));
+}
+
+u16 Ppu::mix(const Pixel& bg, const Pixel& obj) const {
+  if (cgb_mode_) {
+    // LCDC bit 0 off: sprites over everything; else BG colours 1-3 win when
+    // the tile's attribute or the sprite asks for it.
+    const bool obj_wins = obj.color && (lcdc_ & 0x02) &&
+                          (!(lcdc_ & 0x01) || bg.color == 0 || (!bg.priority && !obj.priority));
+    return obj_wins ? color(obj_pal_, obj.palette, obj.color) : color(bg_pal_, bg.palette, bg.color);
+  }
+  const u8 bg_color = (lcdc_ & 0x01) ? bg.color : 0;
+  u8 shade = (lcdc_ & 0x01) ? u8((bgp_ >> (bg_color * 2)) & 3) : 0;
+  bool obj_wins = false;
+  if (obj.color && (lcdc_ & 0x02) && !(obj.priority && bg_color)) {
+    const u8 pal = obj.palette ? obp1_ : obp0_;
+    shade = u8((pal >> (obj.color * 2)) & 3);
+    obj_wins = true;
+  }
+  if (!cgb_hw_) return shade;
+  // The CGB's DMG compatibility mode: the shade picks a colour of BG palette 0,
+  // or of sprite palette 0/1.
+  return obj_wins ? color(obj_pal_, obj.palette, shade) : color(bg_pal_, 0, shade);
 }
 
 void Ppu::end_line() {
@@ -321,9 +370,10 @@ void Ppu::update_stat_line() {
   const bool line = ((stat_ & 0x40) && lyc_flag_) ||
                     ((stat_ & 0x08) && (mode_ == 0 || (drawing_ && lx_ + kPixelLatency >= kWidth))) ||
                     ((stat_ & 0x10) && mode_ == 1) || ((stat_ & 0x20) && mode_ == 2) ||
-                    // the mode-2 source rises with the line, before STAT shows it (line 144 too)
-                    // the mode-2 source rises with the line, before STAT shows it (line 144 too)
-                    ((stat_ & 0x20) && dot_ < kMode2Visible && ly_ <= 144 && !first_line_);
+                    // the mode-2 source rises with the line, before STAT shows it (line 144 too;
+                    // on the CGB that one an M-cycle before V-blank: mooneye vblank_stat_intr-C)
+                    ((stat_ & 0x20) && dot_ < kMode2Visible && ly_ <= 144 && !first_line_) ||
+                    (cgb_hw_ && (stat_ & 0x20) && ly_ == 143 && dot_ >= kLineDots - 4);
   if (line && !stat_line_) irq_ |= IrqStat;
   stat_line_ = line;
 }
@@ -341,6 +391,12 @@ u8 Ppu::read(u16 addr) const {
     case 0xFF49: return obp1_;
     case 0xFF4A: return wy_;
     case 0xFF4B: return wx_;
+    case 0xFF4F: return cgb_hw_ ? u8(0xFE | vram_bank_) : 0xFF;
+    case 0xFF68: return cgb_hw_ ? u8(0x40 | bcps_) : 0xFF;
+    case 0xFF69: return !cgb_mode_ ? u8(0xFF) : ((lcdc_ & 0x80) && mode_ == 3) ? u8(0xFF) : bg_pal_[bcps_ & 63];
+    case 0xFF6A: return cgb_hw_ ? u8(0x40 | ocps_) : 0xFF;
+    case 0xFF6B: return !cgb_mode_ ? u8(0xFF) : ((lcdc_ & 0x80) && mode_ == 3) ? u8(0xFF) : obj_pal_[ocps_ & 63];
+    case 0xFF6C: return cgb_mode_ ? u8(0xFE | opri_) : 0xFF;
     default: return 0xFF;
   }
 }
@@ -356,7 +412,7 @@ u8 Ppu::write(u16 addr, u8 value) {
         dot_ = 0;
         mode_ = 0;
         oam_lock_ = vram_lock_ = drawing_ = false;
-        frame_.fill(0);
+        frame_.fill(white());
         // The comparison stops with its result kept (stat_lyc_onoff); the
         // STAT line keeps only that source.
         stat_line_ = (stat_ & 0x40) && lyc_flag_;
@@ -395,12 +451,44 @@ u8 Ppu::write(u16 addr, u8 value) {
     case 0xFF49: obp1_ = value; break;
     case 0xFF4A: wy_ = value; break;
     case 0xFF4B: wx_ = value; break;
+    case 0xFF4F:
+      if (cgb_mode_) vram_bank_ = value & 1;
+      break;
+    case 0xFF68:
+      if (cgb_hw_) bcps_ = u8(value & 0xBF);
+      break;
+    case 0xFF6A:
+      if (cgb_hw_) ocps_ = u8(value & 0xBF);
+      break;
+    case 0xFF69: case 0xFF6B: {
+      // Palette data: not written while the PPU draws, but the index still
+      // moves on when it auto-increments.
+      if (!cgb_mode_) break;  // (locked once a DMG game's compatibility mode is set)
+      u8& ps = addr == 0xFF69 ? bcps_ : ocps_;
+      auto& ram = addr == 0xFF69 ? bg_pal_ : obj_pal_;
+      if (!((lcdc_ & 0x80) && mode_ == 3)) ram[ps & 63] = value;
+      if (ps & 0x80) ps = u8(0x80 | ((ps + 1) & 63));
+      break;
+    }
+    case 0xFF6C:
+      if (cgb_mode_) opri_ = value & 1;
+      break;
     default: break;
   }
   return requested;
 }
 
 void Ppu::serialize(Archive& ar) {
+  ar.io(cgb_hw_);
+  ar.io(cgb_mode_);
+  ar.io(vram_bank_);
+  ar.io(bcps_);
+  ar.io(ocps_);
+  ar.io(opri_);
+  ar.io(bg_pal_);
+  ar.io(obj_pal_);
+  ar.io(hblank_event_);
+  ar.io(fetch_attr_);
   ar.io(vram_);
   ar.io(oam_);
   ar.io(frame_);

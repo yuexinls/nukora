@@ -104,6 +104,7 @@ void Apu::reset() {
   wave_ = Wave{};
   noise_ = Noise{};
   nr50_ = nr51_ = 0;
+  pcm_[0] = pcm_[1] = 0;
   acc_l_ = acc_r_ = 0;
   acc_n_ = 0;
   cap_l_ = cap_r_ = 0;
@@ -226,9 +227,11 @@ void Apu::mix() {
       if (nr51_ & (0x10 << ch)) left += analog;
       if (nr51_ & (0x01 << ch)) right += analog;
     };
+    int digital[4];
     for (int c = 0; c < 2; ++c) {
       const Square& s = sq_[c];
       const int d = s.on && ((kDuty[s.duty] >> (7 - s.step)) & 1) ? s.env.volume : 0;
+      digital[c] = d;
       add(c, s.dac, d);
     }
     {
@@ -237,9 +240,13 @@ void Apu::mix() {
         const int sample = (wave_.position & 1) ? (wave_.buffer & 0x0F) : (wave_.buffer >> 4);
         d = sample >> (wave_.volume_code - 1);
       }
+      digital[2] = d;
       add(2, wave_.dac, d);
     }
-    add(3, noise_.dac, noise_.on && !(noise_.lfsr & 1) ? noise_.env.volume : 0);
+    digital[3] = noise_.on && !(noise_.lfsr & 1) ? noise_.env.volume : 0;
+    add(3, noise_.dac, digital[3]);
+    pcm_[0] = u8(digital[0] | digital[1] << 4);
+    pcm_[1] = u8(digital[2] | digital[3] << 4);
     left *= ((nr50_ >> 4) & 7) + 1;
     right *= (nr50_ & 7) + 1;
   }
@@ -265,9 +272,11 @@ u8 Apu::read(u16 addr) const {
   if (addr >= 0xFF30) {
     // While the wave channel plays, the DMG gives the CPU wave RAM only in the
     // moment the channel reads it (then the byte it read); otherwise $FF.
-    if (wave_.on) return wave_.read_age == 0 ? regs_[0x20 + wave_.position / 2] : 0xFF;
+    // (The CGB gives the byte the channel is on, any time.)
+    if (wave_.on) return (cgb_ || wave_.read_age == 0) ? regs_[0x20 + wave_.position / 2] : 0xFF;
     return regs_[i];
   }
+  if (addr == 0xFF76 || addr == 0xFF77) return pcm_[addr - 0xFF76];
   if (addr == 0xFF26)
     return u8(0x70 | (power_ ? 0x80 : 0) | (sq_[0].on ? 1 : 0) | (sq_[1].on ? 2 : 0) | (wave_.on ? 4 : 0) |
               (noise_.on ? 8 : 0));
@@ -307,7 +316,7 @@ void Apu::trigger_square(int ch) {
 void Apu::trigger_wave() {
   // The DMG: re-triggered just as the channel reads, the first 4 bytes of wave
   // RAM take the byte (or the aligned 4 bytes) it was about to read.
-  if (wave_.on && wave_.timer == 1) {
+  if (!cgb_ && wave_.on && wave_.timer == 1) {
     const int next = ((wave_.position + 1) & 31) / 2;
     if (next < 4) regs_[0x20] = regs_[size_t(0x20 + next)];
     else
@@ -329,7 +338,7 @@ void Apu::write(u16 addr, u8 value) {
   const size_t i = addr - 0xFF10;
   if (addr >= 0xFF30) {
     if (wave_.on) {
-      if (wave_.read_age == 0) regs_[0x20 + wave_.position / 2] = value;
+      if (cgb_ || wave_.read_age == 0) regs_[0x20 + wave_.position / 2] = value;
       return;
     }
     regs_[i] = value;
@@ -343,10 +352,12 @@ void Apu::write(u16 addr, u8 value) {
       sq_[0] = sq_[1] = Square{};
       wave_ = Wave{};
       noise_ = Noise{};
-      sq_[0].length = lengths[0];
-      sq_[1].length = lengths[1];
-      wave_.length = lengths[2];
-      noise_.length = lengths[3];
+      if (!cgb_) {  // (the CGB clears them too)
+        sq_[0].length = lengths[0];
+        sq_[1].length = lengths[1];
+        wave_.length = lengths[2];
+        noise_.length = lengths[3];
+      }
       shadow_ = 0;
       sweep_timer_ = 0;
       sweep_enabled_ = sweep_negated_ = false;
@@ -361,6 +372,7 @@ void Apu::write(u16 addr, u8 value) {
   }
   if (i >= 0x17) return;
   if (!power_) {
+    if (cgb_) return;
     // Powered off, the DMG still lets the length counters be loaded.
     switch (addr) {
       case 0xFF11: sq_[0].length = u16(64 - (value & 63)); break;
@@ -448,6 +460,8 @@ void Apu::serialize(Archive& ar) {
   noise_.serialize(ar);
   ar.io(nr50_);
   ar.io(nr51_);
+  ar.io(cgb_);
+  ar.io(pcm_);
   ar.io(acc_l_);
   ar.io(acc_r_);
   ar.io(acc_n_);

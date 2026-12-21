@@ -19,7 +19,7 @@ namespace emu::gb {
 namespace {
 
 constexpr u32 kStateMagic = 0x42474D44;  // "DMGB"
-constexpr u32 kStateVersion = 1;
+constexpr u32 kStateVersion = 2;  // (2: M32, the Color's state and the model)
 
 u32 crc32(const std::vector<u8>& data) {
   u32 crc = ~0u;
@@ -39,25 +39,43 @@ constexpr u32 kPalettes[3][4] = {
 
 }  // namespace
 
-GbConsole::GbConsole() : gb_(std::make_unique<GameBoy>()) { resampler_.configure(Apu::kSampleRate, kOutputHz); }
+GbConsole::GbConsole(bool color) : gb_(std::make_unique<GameBoy>()), color_(color) {
+  resampler_.configure(Apu::kSampleRate, kOutputHz);
+}
 
 const SystemInfo& GbConsole::system() const {
-  static const SystemInfo info{"gb", "Game Boy", {"gb"}, 1.0};
-  return info;
+  static const SystemInfo gb{"gb", "Game Boy", {"gb"}, 1.0};
+  static const SystemInfo gbc{"gbc", "Game Boy Color", {"gbc"}, 1.0};
+  return color_ ? gbc : gb;
+}
+
+std::vector<u8> GbConsole::read_firmware(const char* name) const {
+  auto utf8 = [](const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
+  std::ifstream f(utf8(firmware_dir_) / name, std::ios::binary);
+  if (!f) return {};
+  return std::vector<u8>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
 }
 
 bool GbConsole::load(const u8* data, size_t size, std::string& error) {
   const std::vector<u8> rom(data, data + size);
-  if (size > 0x143 && rom[0x143] == 0xC0) {
-    error = "this game needs a Game Boy Color, which Nukora does not run yet";
+  if (!color_ && size > 0x143 && rom[0x143] == 0xC0) {
+    error = "this game needs a Game Boy Color";
     return false;
   }
   auto fresh = std::make_unique<GameBoy>();
-  if (boot_choice_ == 1) {  // the player's boot ROM, if it is there
-    auto utf8 = [](const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
-    std::ifstream f(utf8(firmware_dir_) / "dmg_boot.bin", std::ios::binary);
-    if (f) fresh->set_boot_rom(std::vector<u8>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()));
+  // The model, and the player's boot ROM if wanted and there: a Color game
+  // on the CGB; an original game on the DMG, or on the CGB through its boot
+  // ROM to be colourised.
+  bool cgb = color_;
+  std::vector<u8> boot;
+  if (!color_ && colorize_) {
+    boot = read_firmware("cgb_boot.bin");
+    if (boot.size() == 0x900) cgb = true;
+    else boot.clear();
   }
+  if (boot.empty() && boot_choice_ == 1) boot = read_firmware(cgb ? "cgb_boot.bin" : "dmg_boot.bin");
+  fresh->set_model(cgb ? GameBoy::Model::Cgb : GameBoy::Model::Dmg);
+  if (!boot.empty()) fresh->set_boot_rom(boot);
   if (!fresh->load(rom, error)) return false;
   // The battery file's clock footer counts in UTC seconds (as other emulators'
   // .sav files do); a recording gives a fixed time instead.
@@ -65,7 +83,7 @@ bool GbConsole::load(const u8* data, size_t size, std::string& error) {
   gb_ = std::move(fresh);
   rom_hash_ = crc32(rom);
   loaded_ = true;
-  picture_.fill(kPalettes[palette_][0]);
+  picture_.fill(cgb ? 0xFFFFFF : kPalettes[palette_][0]);
   previous_ = picture_;
   resampler_.clear();
   return true;
@@ -89,9 +107,24 @@ void GbConsole::run_frame() {
 
 void GbConsole::render() {
   previous_ = picture_;
-  const u8* shades = gb_->ppu().frame();
-  const u32* pal = kPalettes[palette_];
-  for (size_t i = 0; i < picture_.size(); ++i) picture_[i] = pal[shades[i] & 3];
+  const u16* px = gb_->ppu().frame();
+  if (gb_->ppu().cgb_hardware()) {
+    for (size_t i = 0; i < picture_.size(); ++i) {
+      const int r = px[i] & 31, g = (px[i] >> 5) & 31, b = (px[i] >> 10) & 31;
+      if (correction_) {
+        // As the Color's screen showed them (byuu's colour emulation): the
+        // channels bleed into each other and the brightest values flatten.
+        const int rr = std::min(960, r * 26 + g * 4 + b * 2), gg = std::min(960, g * 24 + b * 8),
+                  bb = std::min(960, r * 6 + g * 4 + b * 22);
+        picture_[i] = u32(rr >> 2) << 16 | u32(gg >> 2) << 8 | u32(bb >> 2);
+      } else {
+        picture_[i] = u32(r << 3 | r >> 2) << 16 | u32(g << 3 | g >> 2) << 8 | u32(b << 3 | b >> 2);
+      }
+    }
+  } else {
+    const u32* pal = kPalettes[palette_];
+    for (size_t i = 0; i < picture_.size(); ++i) picture_[i] = pal[px[i] & 3];
+  }
   if (ghosting_) {
     for (size_t i = 0; i < picture_.size(); ++i) {
       const u32 a = picture_[i], b = previous_[i];
@@ -134,9 +167,11 @@ void GbConsole::save_state(std::vector<u8>& out) {
   if (!loaded_) return;
   Archive ar(out, Archive::Mode::Save);
   u32 magic = kStateMagic, version = kStateVersion, hash = rom_hash_;
+  u8 model = u8(gb_->model());
   ar.io(magic);
   ar.io(version);
   ar.io(hash);
+  ar.io(model);
   gb_->serialize(ar);
 }
 
@@ -144,10 +179,14 @@ bool GbConsole::restore(const std::vector<u8>& in) {
   std::vector<u8> copy = in;
   Archive ar(copy, Archive::Mode::Load);
   u32 magic = 0, version = 0, hash = 0;
+  u8 model = 0xFF;
   ar.io(magic);
   ar.io(version);
   ar.io(hash);
-  if (!ar.ok() || magic != kStateMagic || version != kStateVersion || hash != rom_hash_) return false;
+  ar.io(model);
+  // (a state from the same game colourised or not is a different machine)
+  if (!ar.ok() || magic != kStateMagic || version != kStateVersion || hash != rom_hash_ || model != u8(gb_->model()))
+    return false;
   gb_->serialize(ar);
   return ar.ok() && ar.remaining() == 0;
 }
@@ -169,7 +208,7 @@ bool GbConsole::load_state(const std::vector<u8>& in) {
 std::vector<MemoryRegion> GbConsole::memory_regions() {
   std::vector<MemoryRegion> out;
   if (!loaded_) return out;
-  out.push_back({"wram", "Work RAM", gb_->wram(), 0x2000, false, "", true, 0xC000});
+  out.push_back({"wram", "Work RAM", gb_->wram(), gb_->model() == GameBoy::Model::Cgb ? 0x8000u : 0x2000u, false, "", true, 0xC000});
   out.push_back({"hram", "High RAM", gb_->hram(), 0x7F, false, "", true, 0xFF80});
   Cartridge& cart = gb_->cartridge();
   if (cart.save_size()) {
@@ -184,7 +223,10 @@ std::vector<OptionDesc> GbConsole::options() const {
   return {
       {"palette", "Palette", {"Green (the DMG's screen)", "Grey", "Game Boy Pocket"}, palette_, false},
       {"lcd_ghosting", "LCD ghosting (blend frames)", {"Off", "On"}, ghosting_, false},
-      {"boot_rom", "Boot ROM (the logo)", {"Skip", "Run dmg_boot.bin if it is in the firmware folder"}, boot_choice_, true},
+      {"boot_rom", "Boot ROM (the logo)", {"Skip", "Run dmg_boot.bin / cgb_boot.bin if in the firmware folder"},
+       boot_choice_, true},
+      {"color_correction", "Colour correction", {"Off (raw colours)", "On (as the Color's screen)"}, correction_, false},
+      {"colorize", "Colourise Game Boy games", {"Off", "On (needs cgb_boot.bin)"}, colorize_, true},
   };
 }
 
@@ -200,6 +242,15 @@ bool GbConsole::set_option(const std::string& id, int choice) {
   }
   if (id == "boot_rom" && (choice == 0 || choice == 1)) {
     boot_choice_ = choice;
+    return true;
+  }
+  if (id == "color_correction" && (choice == 0 || choice == 1)) {
+    correction_ = choice;
+    if (loaded_) render(), previous_ = picture_;
+    return true;
+  }
+  if (id == "colorize" && (choice == 0 || choice == 1)) {
+    colorize_ = choice;
     return true;
   }
   return false;

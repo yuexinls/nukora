@@ -379,8 +379,20 @@ void Backend::setGbBootRom(bool on) {
   emit gbBootRomChanged();
 }
 
-bool Backend::gbBootRomFound() const {
-  return QFile::exists(QDir(QString::fromStdString(session_.firmware_folder())).filePath("dmg_boot.bin"));
+bool Backend::gbBootRomFound(const QString& name) const {
+  return QFile::exists(QDir(QString::fromStdString(session_.firmware_folder())).filePath(name));
+}
+
+void Backend::setGbColorCorrection(bool on) {
+  if (on == gbColorCorrection()) return;
+  session_.set_core_option("color_correction", on ? 1 : 0);
+  emit gbColorCorrectionChanged();
+}
+
+void Backend::setGbColorize(bool on) {
+  if (on == gbColorize()) return;
+  session_.set_core_option("colorize", on ? 1 : 0);
+  emit gbColorizeChanged();
 }
 
 void Backend::setNoSpriteLimit(bool on) {

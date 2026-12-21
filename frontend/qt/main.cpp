@@ -109,6 +109,8 @@ int main(int argc, char** argv) {
   backend.setGbPalette(settings.intValue("gb/palette", 0));
   if (settings.boolValue("gb/ghosting", false)) backend.setGbGhosting(true);
   if (settings.boolValue("gb/bootRom", false)) backend.setGbBootRom(true);
+  if (!settings.boolValue("gb/colorCorrection", true)) backend.setGbColorCorrection(false);
+  if (settings.boolValue("gb/colorize", false)) backend.setGbColorize(true);
   backend.setScreenshotsAsShown(settings.boolValue("video/screenshotsAsShown", true));
   const QString bindings = settings.value("input/bindings").toString();
   if (!bindings.isEmpty()) backend.setBindingsText(bindings);

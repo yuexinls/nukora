@@ -25,23 +25,38 @@ namespace emu::gb {
 // by that cycle (timer, serial, the screen's line counter), then makes the
 // access, so a read sees the hardware as it is at that cycle.
 //
-// Here so far (M28-M29): the cartridge and its MBC, work and high RAM,
-// interrupts, the timer, the serial port (no partner: it shifts in 1s, and
-// what is sent is kept for tests), OAM DMA, the joypad, and the optional boot
-// ROM, the PPU (M30) and the APU (M31).
+// Here: the cartridge and its MBC, work and high RAM, interrupts, the timer,
+// the serial port (no partner: it shifts in 1s, and what is sent is kept for
+// tests), OAM DMA, the joypad, the optional boot ROM, the PPU and the APU.
+//
+// The Game Boy Color (Model::Cgb): 32 KiB of work RAM in 8 banks (SVBK), two
+// VRAM banks (VBK), double speed (KEY1 + STOP: the CPU, timer, serial and OAM
+// DMA run twice as fast; the PPU, APU and cartridge clock keep real time),
+// HDMA (general: all at once; H-blank: 16 bytes at each visible line's
+// H-blank), colour palettes, the undocumented registers $FF72-$FF75. A Color
+// game runs in CGB mode; with the CGB boot ROM, a DMG game runs in the
+// compatibility mode the boot ROM sets (KEY0) with the palette it picks.
 class GameBoy final : public Sm83::Bus {
  public:
   static constexpr int kCyclesPerFrame = 70224 / 4;  // M-cycles: 154 lines x 456 dots
 
+  enum class Model : u8 { Dmg, Cgb };
+
   GameBoy() : cpu_(*this) {}
+
+  void set_model(Model m) { model_ = m; }  // (before load / power_on)
+  Model model() const { return model_; }
+  bool cgb_mode() const { return ppu_.cgb_mode(); }
+  bool double_speed() const { return double_speed_; }
 
   enum Button : u8 {
     Right = 0x01, Left = 0x02, Up = 0x04, Down = 0x08, A = 0x10, B = 0x20, Select = 0x40, Start = 0x80,
   };
 
   bool load(const std::vector<u8>& rom, std::string& error);
-  // The DMG boot ROM (256 bytes), or empty for none. Takes effect at the next
-  // power_on(); false (and none kept) if the size is wrong.
+  // The boot ROM: the DMG's (256 bytes) or the CGB's (2304 bytes, for the CGB
+  // model), or empty for none. Takes effect at the next power_on(); false
+  // (and none kept) if the size is wrong.
   bool set_boot_rom(const std::vector<u8>& boot);
   bool has_boot_rom() const { return !boot_rom_.empty(); }
   // Power-on. With a boot ROM it runs from $0000 (the logo); without, the
@@ -84,7 +99,14 @@ class GameBoy final : public Sm83::Bus {
   enum Interrupt : u8 { VBlank = 0x01, Stat = 0x02, TimerIrq = 0x04, Serial = 0x08, Joypad = 0x10 };
 
   void boot_vram();  // (the logo, without a boot ROM)
-  void tick();  // one M-cycle of everything but the CPU
+  void tick();  // one M-cycle of everything but the CPU (and the HDMA it may start)
+  void tick_hardware();
+  void hdma_block();  // 16 bytes, the CPU stopped meanwhile
+  u8 wram_read(u16 addr) const { return wram_[wram_index(addr)]; }
+  size_t wram_index(u16 addr) const {
+    const size_t a = addr & 0x1FFF;
+    return a < 0x1000 ? a : size_t(svbk_ ? svbk_ : 1) * 0x1000 + (a - 0x1000);
+  }
   u8 read_io(u16 addr);
   void write_io(u16 addr, u8 value);
   u8 joypad_lines() const;  // P1's low nibble: 0 = pressed, for the selected groups
@@ -99,7 +121,7 @@ class GameBoy final : public Sm83::Bus {
   Timer timer_;
   Ppu ppu_;
   Apu apu_;
-  std::array<u8, 0x2000> wram_{};
+  std::array<u8, 0x8000> wram_{};  // (the DMG uses banks 0 and 1)
   std::array<u8, 0x7F> hram_{};
   std::array<u8, 0x80> io_{};  // registers not modelled yet: stored, read back
   u8 ie_ = 0, if_ = 0;
@@ -123,6 +145,18 @@ class GameBoy final : public Sm83::Bus {
   u8 sb_ = 0, sc_ = 0, serial_bits_ = 0;
   std::string serial_out_;
   u64 cycles_ = 0;
+  // CGB
+  Model model_ = Model::Dmg;
+  bool double_speed_ = false;
+  u8 key0_ = 0, key1_ = 0;
+  u8 svbk_ = 0;
+  u16 speed_switch_wait_ = 0;  // M-cycles the CPU stays stopped for a speed switch
+  u16 hdma_src_ = 0, hdma_dst_ = 0;
+  u8 hdma_blocks_ = 0;     // blocks left - 1 (FF55's low 7 bits)
+  bool hdma_active_ = false;  // an H-blank DMA is running
+  bool hdma_done_ = true;
+  u8 ff72_ = 0, ff73_ = 0, ff74_ = 0, ff75_ = 0, rp_ = 0;
+  bool half_ = false;  // (double speed: every other M-cycle is a real-time one)
 };
 
 }  // namespace emu::gb

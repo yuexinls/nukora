@@ -27,6 +27,13 @@ namespace emu::gb {
 //
 // The STAT interrupt is one line: the OR of its enabled sources (LY = LYC,
 // mode 0, mode 1, mode 2); it requests the interrupt only when it rises.
+//
+// The Game Boy Color (M32): 16 KiB of VRAM in two banks (bank 1 holds each
+// map entry's attributes: palette, tile bank, flips, priority), 8 background
+// and 8 sprite palettes of 4 15-bit colours, and other priority rules (LCDC
+// bit 0 becomes "BG over sprites", sprites overlap in OAM order unless OPRI
+// says X order). In the compatibility mode a DMG game gets on a Color, the
+// DMG palettes BGP/OBP0/OBP1 pick colours from palette RAM (set by the boot ROM).
 class Ppu {
  public:
   static constexpr int kWidth = 160, kHeight = 144;
@@ -36,9 +43,30 @@ class Ppu {
   // The DMG boot ROM's hand-over: LCD on, at the start of V-blank's end
   // (LY 0, the line counter as the boot ROM leaves it).
   void reset(bool post_boot);
+  // Colour hardware (palette RAM, 2 VRAM banks) and its full mode (attributes,
+  // CGB priorities); hardware without the mode is the DMG compatibility mode.
+  void set_cgb(bool hardware, bool mode) { cgb_hw_ = hardware, cgb_mode_ = mode && hardware; }
+  bool cgb_hardware() const { return cgb_hw_; }
+  bool cgb_mode() const { return cgb_mode_; }
+  void set_cgb_mode(bool mode) {  // (KEY0, written by the boot ROM)
+    cgb_mode_ = mode && cgb_hw_;
+    if (!cgb_mode_) opri_ = 1, vram_bank_ = 0;
+  }
+  // The palettes the CGB boot ROM gives a DMG game (with its indexes as left).
+  void compat_palettes(const u16 (&bg)[4], const u16 (&obj0)[4], const u16 (&obj1)[4]);
 
-  // One M-cycle (4 dots). Returns the interrupts requested (Irq bits).
-  u8 tick();
+  // One M-cycle: 4 dots (2 in the CGB's double speed). Returns the
+  // interrupts requested (Irq bits).
+  u8 tick(int dots = 4);
+  // True once each time a visible line's drawing ends (H-blank begins): the
+  // CGB's H-blank DMA moves its next 16 bytes then.
+  // STAT shows H-blank on a visible line (an H-blank DMA started then copies a block at once).
+  bool in_hblank() const { return (lcdc_ & 0x80) && ly_ < 144 && mode_ == 0; }
+  bool take_hblank() {
+    const bool h = hblank_event_;
+    hblank_event_ = false;
+    return h;
+  }
 
   u8 read(u16 addr) const;      // $FF40-$FF4B (not $FF46)
   // Returns the interrupts the write requests at once (Irq bits): switching
@@ -46,10 +74,13 @@ class Ppu {
   u8 write(u16 addr, u8 value);
 
   // The CPU's view: blocked (reads $FF, writes ignored) while the PPU uses them.
-  u8 cpu_read_vram(u16 addr) const { return vram_blocked() ? 0xFF : vram_[addr & 0x1FFF]; }
+  u8 cpu_read_vram(u16 addr) const { return vram_blocked() ? 0xFF : vram_[bank_offset() + (addr & 0x1FFF)]; }
   void cpu_write_vram(u16 addr, u8 v) {
-    if (!((lcdc_ & 0x80) && mode_ == 3)) vram_[addr & 0x1FFF] = v;  // (writes lock later than reads)
+    if (!((lcdc_ & 0x80) && mode_ == 3)) vram_[bank_offset() + (addr & 0x1FFF)] = v;  // (writes lock later than reads)
   }
+  // The VRAM byte at $8000-$9FFF in the bank the CPU sees (DMA sources), and HDMA's writes.
+  u8 vram_at(u16 addr) const { return vram_[bank_offset() + (addr & 0x1FFF)]; }
+  void hdma_write(u16 addr, u8 v) { vram_[bank_offset() + (addr & 0x1FFF)] = v; }
   u8 cpu_read_oam(u16 addr) const { return oam_blocked() ? 0xFF : oam_[addr & 0xFF]; }
   // Writes reach OAM during the line's first M-cycle and between the scan's
   // end (dot 80) and drawing (dot 84), when reads are already locked
@@ -62,10 +93,11 @@ class Ppu {
   u8* vram() { return vram_.data(); }
   u8* oam() { return oam_.data(); }
 
-  // The last finished frame: 2-bit shades (0 = lightest) after the palettes.
-  // While the LCD is off (and for the first frame after it is switched on,
-  // which the LCD does not show) it is blank.
-  const u8* frame() const { return frame_.data(); }
+  // The last finished frame. DMG hardware: 2-bit shades (0 = lightest) after
+  // the palettes. Colour hardware: $8000 | the 15-bit colour (red in bits
+  // 0-4). While the LCD is off (and for the first frame after it is switched
+  // on, which the LCD does not show) it is blank (white).
+  const u16* frame() const { return frame_.data(); }
   u64 frames() const { return frame_count_; }  // finished frames (V-blank starts, or LCD-off frames)
   bool lcd_on() const { return lcdc_ & 0x80; }
   // (debugging, tests) the last drawing period's length in dots, from mode 3's
@@ -79,10 +111,10 @@ class Ppu {
     u8 y, x, tile, attr, index, fetched;
   };
   struct Pixel {
-    u8 color;  // 0-3 before the palette
-    u8 palette;  // sprites: 0 OBP0, 1 OBP1
-    u8 priority;  // sprites: 1 = behind BG colours 1-3
-    u8 pad;
+    u8 color;     // 0-3 before the palette
+    u8 palette;   // BG: CGB palette 0-7; sprites: DMG 0/1 (OBP0/OBP1), CGB 0-7
+    u8 priority;  // BG: CGB attribute bit 7; sprites: 1 = behind BG colours 1-3
+    u8 index;     // sprites: OAM index (CGB: the lower one wins)
   };
 
   bool vram_blocked() const { return (lcdc_ & 0x80) && (mode_ == 3 || vram_lock_); }
@@ -97,14 +129,26 @@ class Ppu {
   void fetch_sprite_step();
   void output_pixel();
   void end_line();
+  u16 mix(const Pixel& bg, const Pixel& obj) const;
+  u16 color(const std::array<u8, 64>& ram, int palette, int index) const;
   void update_stat_line();
 
-  u8 tile_byte(u8 tile, int row, bool high, bool use_8000) const;
+  u8 tile_byte(u8 tile, int row, bool high, bool use_8000, int bank) const;
+  size_t bank_offset() const { return cgb_mode_ ? size_t(vram_bank_) * 0x2000 : 0; }
+  u16 white() const { return cgb_hw_ ? u16(0xFFFF) : u16(0); }
 
-  std::array<u8, 0x2000> vram_{};
+  std::array<u8, 0x4000> vram_{};
   std::array<u8, 0xA0> oam_{};
-  std::array<u8, kWidth * kHeight> frame_{};
-  std::array<u8, kWidth * kHeight> back_{};  // (the frame being drawn)
+  std::array<u16, kWidth * kHeight> frame_{};
+  std::array<u16, kWidth * kHeight> back_{};  // (the frame being drawn)
+  // CGB
+  bool cgb_hw_ = false, cgb_mode_ = false;
+  u8 vram_bank_ = 0;
+  u8 bcps_ = 0, ocps_ = 0;  // palette index (0-63) + auto-increment (bit 7)
+  u8 opri_ = 0;             // bit 0: 1 = sprites overlap in X order (DMG), 0 = OAM order
+  std::array<u8, 64> bg_pal_{}, obj_pal_{};
+  bool hblank_event_ = false;
+  u8 fetch_attr_ = 0;
 
   u8 lcdc_ = 0, stat_ = 0, scy_ = 0, scx_ = 0, lyc_ = 0, bgp_ = 0xFC, obp0_ = 0xFF, obp1_ = 0xFF, wy_ = 0, wx_ = 0;
   u8 ly_ = 0;        // the line being worked on

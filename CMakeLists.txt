@@ -315,12 +315,38 @@ if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
            --expect ${blargg}/halt_bug-dmg-cgb.png --seconds 3)
   add_test(NAME gb_mbc3_tester COMMAND gb_test_runner ${roms}/mbc3-tester/mbc3-tester.gb
            --expect ${roms}/mbc3-tester/mbc3-tester-dmg.png --seconds 1)
-  add_test(NAME gb_rtc3test_basic COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --keys a
+  add_test(NAME gb_rtc3test_basic COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model dmg --keys a
            --expect ${roms}/rtc3test/rtc3test-basic-tests-dmg.png --seconds 15)
-  add_test(NAME gb_rtc3test_range COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --keys down,a
+  add_test(NAME gb_rtc3test_range COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model dmg --keys down,a
            --expect ${roms}/rtc3test/rtc3test-range-tests-dmg.png --seconds 10)
-  add_test(NAME gb_rtc3test_sub_second COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --keys down,down,a
+  add_test(NAME gb_rtc3test_sub_second COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model dmg --keys down,down,a
            --expect ${roms}/rtc3test/rtc3test-sub-second-writes-dmg.png --seconds 28)
+  add_test(NAME gb_rtc3test_basic_cgb COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model cgb --keys a
+           --expect ${roms}/rtc3test/rtc3test-basic-tests-cgb.png --seconds 15)
+  # The Game Boy Color (M32): the same CPU tests on the Color, its PPU, sound and registers.
+  add_test(NAME gb_cgb_blargg_cpu_instrs COMMAND gb_test_runner ${blargg}/cpu_instrs/cpu_instrs.gb --model cgb --quiet)
+  add_test(NAME gb_cgb_blargg_instr_timing COMMAND gb_test_runner ${blargg}/instr_timing/instr_timing.gb --model cgb --quiet)
+  add_test(NAME gb_cgb_blargg_interrupt_time COMMAND gb_test_runner ${blargg}/interrupt_time/interrupt_time.gb
+           --model cgb --expect ${blargg}/interrupt_time/interrupt_time-cgb.png --seconds 3)
+  add_test(NAME gb_cgb_blargg_halt_bug COMMAND gb_test_runner ${blargg}/halt_bug.gb --model cgb
+           --expect ${blargg}/halt_bug-dmg-cgb.png --seconds 3)
+  add_test(NAME gb_cgb_blargg_cgb_sound COMMAND gb_test_runner ${blargg}/cgb_sound/cgb_sound.gb --model cgb
+           --expect ${blargg}/cgb_sound/cgb_sound-cgb.png --seconds 37)
+  add_test(NAME gb_cgb_acid2 COMMAND gb_test_runner ${roms}/cgb-acid2/cgb-acid2.gbc
+           --expect ${roms}/cgb-acid2/cgb-acid2.png --seconds 5)
+  set(mooneye_cgb ${roms}/mooneye-test-suite/misc)
+  foreach(t boot_div-cgbABCDE boot_hwio-C boot_regs-cgb bits/unused_hwio-C ppu/vblank_stat_intr-C)
+    string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
+    add_test(NAME gb_cgb_mooneye_${name} COMMAND gb_test_runner ${mooneye_cgb}/${t}.gb --model cgb --quiet --seconds 10)
+  endforeach()
+  foreach(t dma/gbc_dma_cont dma/gdma_addr_mask ppu/blocking_bgpi_increase apu/channel_3/channel_3_wave_ram_locked_write
+            apu/channel_3/channel_3_wave_ram_dac_on_rw apu/channel_3/channel_3_stop_delay apu/div_write_trigger)
+    string(REGEX REPLACE "[^A-Za-z0-9]+" "_" name ${t})
+    add_test(NAME gb_cgb_samesuite_${name} COMMAND gb_test_runner ${roms}/same-suite/${t}.gb --model cgb --quiet --seconds 10)
+  endforeach()
+  add_test(NAME gb_cgb_mealybug_m2_win_en_toggle COMMAND gb_test_runner
+           ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb --model cgb
+           --expect ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle_cgb_c.png --seconds 5)
   # mealybug-tearoom (mid-line register writes): the ones that match the DMG's screenshots so far.
   add_test(NAME gb_mealybug_m2_win_en_toggle COMMAND gb_test_runner
            ${roms}/mealybug-tearoom-tests/ppu/m2_win_en_toggle.gb
@@ -456,6 +482,7 @@ foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}"
                   "${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb"
                   "${NUKORA_GB_TEST_ROMS_DIR}/rtc3test/rtc3test.gb"
                   "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb"
+                  "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc"
                   "${NUKORA_GB_POKEMON_RED}" "${NUKORA_GB_LINKS_AWAKENING}")
   if(EXISTS "${candidate}")
     list(APPEND NUKORA_DETERMINISM_GAMES "${candidate}")

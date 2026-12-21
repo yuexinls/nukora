@@ -143,6 +143,9 @@ unzip it into `gb/tests/roms/game-boy-test-roms/` (or point
 its verdict (blargg's serial output, mooneye's registers), or it'll compare the
 screen with a reference screenshot (`--expect ref.png`).
 
+`--model dmg|cgb` picks the Game Boy or the Game Boy Color (by default only the
+Color for ROMs that are only Color).
+
 For the boot ROM test, put your own `dmg_boot.bin` in `gb/tests/firmware/`
 (optional). Your own games go in `gb/tests/roms/games/`
 (CMakeLists.txt names the ones it checks that is Pokémon Red and Link's Awakening)

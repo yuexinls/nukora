@@ -47,12 +47,25 @@ void register_cores(CoreRegistry& registry) {
     // The start of the Nintendo logo every licensed cartridge carries at $0104.
     static const u8 kLogo[] = {0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B};
     const bool logo = size >= 0x150 && std::memcmp(data + 0x104, kLogo, sizeof kLogo) == 0;
+    const bool color = size > 0x143 && (data[0x143] & 0x80);
     const std::string ext = CoreRegistry::extension(name);
-    if (ext == "gb") return logo ? 2 : 1;
-    return 0;  // (.gbc: the Game Boy Color, M32)
+    if (ext == "gb") return color ? 1 : logo ? 2 : 1;  // (a Color game in a .gb file goes to "gbc")
+    return 0;
   };
-  gb.create = [] { return std::unique_ptr<Console>(new gb::GbConsole()); };
+  gb.create = [] { return std::unique_ptr<Console>(new gb::GbConsole(false)); };
   registry.add(std::move(gb));
+
+  CoreEntry gbc;
+  gbc.info = gb::GbConsole(true).system();
+  gbc.probe = [](const u8* data, size_t size, const std::string& name) {
+    // Games with the Color flag ($0143 bit 7: dual-mode or Color-only), whatever the extension.
+    const bool color = size > 0x143 && (data[0x143] & 0x80);
+    const std::string ext = CoreRegistry::extension(name);
+    if ((ext == "gb" || ext == "gbc") && color) return 3;
+    return ext == "gbc" ? 2 : 0;
+  };
+  gbc.create = [] { return std::unique_ptr<Console>(new gb::GbConsole(true)); };
+  registry.add(std::move(gbc));
 
   CoreEntry test;
   test.info = testcore::TestConsole().system();

@@ -34,6 +34,7 @@ class Apu {
  public:
   static constexpr int kSampleRate = 4194304 / 32;
 
+  void set_cgb(bool on) { cgb_ = on; }  // the CGB's differences (before reset)
   void reset();                  // power-on: everything off
   void post_boot();              // the DMG boot ROM's hand-over (its "ding" over: channel 1 on, silent)
   void tick();                   // one M-cycle
@@ -106,6 +107,8 @@ class Apu {
   Wave wave_;
   Noise noise_;
   u8 nr50_ = 0, nr51_ = 0;
+  bool cgb_ = false;
+  u8 pcm_[2] = {};  // PCM12, PCM34: the channels' digital outputs (CGB)
   // Output
   s32 acc_l_ = 0, acc_r_ = 0;
   u8 acc_n_ = 0;

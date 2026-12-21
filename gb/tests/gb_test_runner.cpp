@@ -7,7 +7,7 @@
 // Runs a Game Boy test ROM and reads its verdict.
 //
 //   gb_test_runner <rom> [--seconds N] [--quiet] [--expect ref.png] [--png out.png]
-//                  [--keys down,down,a] [--crc HEX]
+//                  [--keys down,down,a] [--crc HEX] [--model dmg|cgb]
 //
 // blargg's ROMs print their results through the serial port and end with
 // "Passed" or "Failed" (cpu_instrs prints one line per sub-test, then
@@ -28,7 +28,8 @@
 // last frame. --keys presses buttons in turn (half a second apart, held for
 // 6 frames), for menus such as rtc3test's. --crc: the verdict is the CRC-32 of
 // the screen's shades after the given time (a regression check for games,
-// whose right picture no test ROM states).
+// whose right picture no test ROM states). The model: the CGB for Color-only
+// ROMs, else the DMG, unless --model says.
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -46,7 +47,15 @@ namespace {
 std::vector<emu::u32> screen(emu::gb::GameBoy& gb) {
   static const emu::u32 kShades[4] = {0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000};
   std::vector<emu::u32> px(160 * 144);
-  for (size_t i = 0; i < px.size(); ++i) px[i] = kShades[gb.ppu().frame()[i] & 3];
+  for (size_t i = 0; i < px.size(); ++i) {
+    const emu::u16 v = gb.ppu().frame()[i];
+    if (gb.ppu().cgb_hardware()) {  // (the references' conversion: X << 3 | X >> 2)
+      const emu::u32 r = v & 31, g = (v >> 5) & 31, b = (v >> 10) & 31;
+      px[i] = (r << 3 | r >> 2) << 16 | (g << 3 | g >> 2) << 8 | (b << 3 | b >> 2);
+    } else {
+      px[i] = kShades[v & 3];
+    }
+  }
   return px;
 }
 }  // namespace
@@ -60,6 +69,7 @@ int main(int argc, char** argv) {
   bool quiet = false;
   std::string expect, png_out;
   std::vector<emu::u8> keys;
+  std::string model;
   unsigned long want_crc = 0;
   bool check_crc = false;
   for (int i = 2; i < argc; ++i) {
@@ -67,6 +77,7 @@ int main(int argc, char** argv) {
     else if (std::strcmp(argv[i], "--quiet") == 0) quiet = true;
     else if (std::strcmp(argv[i], "--expect") == 0 && i + 1 < argc) expect = argv[++i];
     else if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) png_out = argv[++i];
+    else if (std::strcmp(argv[i], "--model") == 0 && i + 1 < argc) model = argv[++i];
     else if (std::strcmp(argv[i], "--crc") == 0 && i + 1 < argc) want_crc = std::strtoul(argv[++i], nullptr, 16), check_crc = true;
     else if (std::strcmp(argv[i], "--keys") == 0 && i + 1 < argc) {
       std::string list = argv[++i];
@@ -92,6 +103,8 @@ int main(int argc, char** argv) {
   }
   const std::vector<emu::u8> rom((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   emu::gb::GameBoy gb;
+  const bool color_flag = rom.size() > 0x143 && rom[0x143] == 0xC0;
+  gb.set_model(model == "cgb" || (model.empty() && color_flag) ? emu::gb::GameBoy::Model::Cgb : emu::gb::GameBoy::Model::Dmg);
   std::string error;
   if (!gb.load(rom, error)) {
     std::fprintf(stderr, "%s: %s\n", argv[1], error.c_str());
