@@ -39,6 +39,8 @@ audible, and MSVC, must be confirmed on the user's machine.
 | After M17 (the user's Zelda report) | network requests on their own thread (achievement freezes), NES "no sprite limit" option (off by default), snes_spc_play fade-out |
 | After M18 (the user's A Link to the Past report) | Windows ctest 240/256 → the 16 failures were snes_frame_check reading CRCs into a 32-bit `long` (fixed); battery saves written on their own thread; nukora.log (rcheevos at INFO, each achievement's state at load, slow emulation steps, interface stalls); unsupported achievements marked in the list; SNES Game Genie |
 | After M19 (the user: "one or two freezes walking around Kakariko") | interface-thread stalls removed: the library's play-time write every 30 s no longer resets the game list (rows update in place), SQLite in WAL mode with synchronous=NORMAL, the library snapshot PNG saved on a pool thread |
+| Game Boy core | planned with the user (M28-M34): see "Game Boy plan" below |
+| 28. SM83 CPU (gb/core/sm83.*) | done in the sandbox: SingleStepTests sm83 500,000/500,000 (registers, memory, every M-cycle); blargg cpu_instrs (all 11, 53.5 emulated s) and instr_timing; 32 of mooneye's 75 acceptance tests already (all the CPU timing ones and the timer), see "Game Boy: the SM83 (M28)". Not playable yet (no picture) |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -65,7 +67,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (257 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (292 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -1081,8 +1083,7 @@ SNES Game Genie, speed.
   speedrun groundwork (see "Speedrunning"): input recording and bit-exact
   replay, a determinism test per core (record, replay, compare the state), a
   frame-count timer. The user starts the website around then.
-- v0.6.0 Game Boy and Game Boy Color (test suites: blargg, mooneye,
-  SameSuite, dmg-acid2/cgb-acid2; boot ROMs optional).
+- v0.6.0 Game Boy and Game Boy Color: see "Game Boy plan" below.
 - v0.7.0 the visual overhaul (the user's sketch, to be described), the Super
   Game Boy (needs the GB core and the SGB boot ROM), and the race mode's
   interface (built with the new UI, not twice).
@@ -1090,6 +1091,94 @@ SNES Game Genie, speed.
 - v0.9.0 polish, website, donation page.
 - v1.0 the N64 (swapped with the GBA: by far the biggest core; its RDP likely
   needs GPU compute), extra polish, reported bugs.
+
+## Game Boy plan (agreed with the user, 2026-12-21)
+One core for both consoles (the GBC is a GB with more hardware), shown as two
+systems ("gb", "gbc": library, saves, box art, RA consoles 4 and 6).
+Decisions:
+- Timing: the CPU drives in M-cycles (one bus access each); PPU, timer, APU
+  and DMA catch up per M-cycle (PPU per dot). The PPU is a pixel FIFO (mode 3's
+  length varies with sprites, SCX and the window; mid-line writes matter).
+- Boot ROMs optional (firmware folder: dmg_boot.bin, cgb_boot.bin). Without
+  one, the post-boot state is set directly; with one, the logo and its exact
+  timing.
+- DMG games: DMG green or grey palette by default (and custom). The CGB's
+  automatic colourisation of DMG games is an option that needs the user's
+  cgb_boot.bin (its palette tables are Nintendo's, not shipped): without the
+  file the option is disabled and says why, and DMG games fall back to the
+  chosen DMG palette.
+- LCD ghosting / frame blending: a toggle in v0.6.0 (for flicker and
+  transparency games); the broader visual polish waits for v0.7.0.
+- Rumble: only if trivial, a minimal hook on the core (MBC5 rumble carts'
+  motor bit, as a per-frame value the frontend can read); the frontend does
+  nothing with it until it has rumble support.
+- Out of v0.6.0: link cable (local or online), Printer, Camera, frontend
+  rumble, Super Game Boy (v0.7.0).
+- Determinism as for every core: no padding in saved structs
+  (tools/check_state_padding.py DIRS), the MBC3 RTC from Console::set_clock_time,
+  test ROMs in determinism_test.
+Milestones:
+- M28 SM83 CPU: SingleStepTests sm83 (cycle-by-cycle bus activity), blargg
+  cpu_instrs, instr_timing.
+- M29 system without picture or sound: memory map, interrupts, HALT bug, OAM
+  DMA, timer (with its quirks), joypad, serial (no partner), MBC none/1 (and
+  multicarts)/2/3+RTC/5, battery saves with the clock. mooneye acceptance +
+  MBC tests, blargg mem_timing, halt_bug.
+- M30 DMG PPU and first games: pixel FIFO, STAT quirks, window, sprites;
+  frontend (.gb, input, DMG palettes, ghosting toggle). dmg-acid2, mooneye PPU,
+  mealybug-tearoom as far as it goes.
+- M31 APU: four channels, frame sequencer, quirks (zombie mode, length edge
+  cases, wave RAM). blargg dmg_sound, SameSuite APU.
+- M32 CGB: double speed, VRAM/WRAM banks, HDMA/GDMA, palettes, BG attributes and
+  priority, DMG compatibility mode (colourisation with cgb_boot.bin), .gbc,
+  colour correction. cgb-acid2, SameSuite, blargg cgb_sound, mooneye CGB.
+- M33 around the core: save states, recordings, RA memory regions (RA's
+  layout), Game Genie / GameShark, No-Intro names for box art, controller
+  drawing, speed benchmark.
+- M34 compatibility: the user's games on Windows; MMM01, HuC1, HuC3 if a game
+  needs them; release v0.6.0.
+Test data (never zipped): the c-sp/game-boy-test-roms release zip from the
+user (blargg, mooneye, SameSuite, acid2, mealybug); SingleStepTests/sm83
+(JSON) cloned in /tmp with the user's OK; optional boot ROMs and the user's
+games for regressions.
+
+## Game Boy: the SM83 (M28)
+- gb/core/sm83.*: every M-cycle is one Bus call (read, write, idle with the
+  address the chip drives: INC/DEC rr put rr there, for the OAM bug later).
+  Modelled as "fetch, then execute"; interrupts sampled between instructions.
+  - EI: IME on after the next instruction (ei_delay_ counts 2 steps; DI in
+    between cancels it); RETI: at once.
+  - Dispatch: 5 M-cycles; the vector is chosen after PC's high byte is pushed,
+    so a push that overwrites IE can cancel it (jump to $0000, no IF cleared):
+    mooneye ie_push passes.
+  - HALT: wakes on IE & IF, IME or not; with IME off and an interrupt already
+    pending it does not halt and the next fetch repeats a byte (the HALT bug).
+  - STOP: skips the byte after it and stops the CPU (Sm83::stopped, cleared by
+    the console: a button on the DMG, the speed switch on the CGB in M32).
+  - The 11 undefined opcodes lock the CPU until power-off.
+- SingleStepTests: HALT and STOP are compared on registers only (the suite
+  gives both three cycles and PC+1); internal cycles are compared by position
+  only (the suite puts the last bus address there).
+- gb/core/timer.*: the 16-bit counter, TIMA on the falling edge of
+  (selected bit AND enable), so DIV and TAC writes can count; the $00 cycle
+  after an overflow and the reload cycle with their write rules. All of
+  mooneye's timer tests pass.
+- gb/core/gameboy.*: the system so far: each CPU cycle first ticks the rest,
+  then accesses. Cartridge: no MBC and MBC1 (M29: the rest). Serial: internal
+  clock on counter bit 8's falling edge, no partner (shifts in 1s); what is
+  sent is kept for tests. Unmapped and CGB-only registers read $FF and ignore
+  writes (kIoReadMask): blargg's cpu_instrs checks $FF4D to tell a CGB, and
+  went for a speed switch while that read back 0. The screen is only a line
+  counter (LY, V-blank) and STAT's mode from it, until M30.
+- Hand-over state without a boot ROM: DMG-CPU B/C registers, timer counter
+  $ABCC, LCDC $91, BGP $FC, IF V-blank.
+- Tests: sm83_singlestep, gb_blargg_cpu_instrs, gb_blargg_instr_timing,
+  gb_mooneye_* (the 32 that pass; the list in CMakeLists.txt grows each
+  milestone). gb_test_runner reads blargg's serial text and mooneye's
+  Fibonacci registers. Speed: about 100x real time on this machine (no picture
+  or sound yet).
+- Not yet: blargg halt_bug, the boot ROM, OAM DMA, the OAM bug, MBCs other than
+  MBC1, joypad buttons, the PPU, the APU, the Console adapter (M29-M33).
 
 ## The name (after M27)
 - The project was called Nemu (a working title) until v0.5.0; the user named it

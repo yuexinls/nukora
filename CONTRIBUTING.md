@@ -125,6 +125,23 @@ Test ROMs go in `snes/tests/roms/`:
 Chip firmware goes in `snes/tests/firmware/` (`dsp1b.rom`, `cx4.rom`,
 `st010.rom`, `st011.rom`); with it, the chip tests run the real programs.
 
+### Game Boy
+
+The CPU (SM83) is checked against SingleStepTests' sm83 suite (which is 192 MB of JSON):
+
+```
+git clone --depth 1 https://github.com/SingleStepTests/sm83 gb/tests/data/sm83
+```
+
+(Or you can point `-DNUKORA_SM83_TESTS_DIR=` at another copy's `v1` folder.)
+
+The test ROMs come already built in the release zip of
+[c-sp/game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms/releases)
+(blargg, mooneye, SameSuite, dmg-acid2, cgb-acid2, mealybug-tearoom and more):
+unzip it into `gb/tests/roms/game-boy-test-roms/` (or point
+`-DNUKORA_GB_TEST_ROMS_DIR=` at it). `gb_test_runner <rom>` runs one and reads
+its verdict (blargg's serial output, mooneye's registers).
+
 ### Determinism
 
 Input recordings rest on every core running the same way twice.

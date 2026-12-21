@@ -11,6 +11,9 @@ nes/tests/roms/games/
 snes/tests/data/
 snes/tests/roms/
 snes/tests/firmware/
+gb/tests/data/
+gb/tests/roms/
+gb/tests/firmware/
 .vscode/
 __pycache__/
 HANDOFF.md

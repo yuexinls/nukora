@@ -65,6 +65,12 @@ add_library(nes_core STATIC ${NES_CORE_SOURCES})
 target_include_directories(nes_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nes_core PUBLIC emu_common emu_warnings)
 
+# ---- Game Boy / Game Boy Color core (M28: the SM83) ----
+file(GLOB GB_CORE_SOURCES CONFIGURE_DEPENDS gb/core/*.cpp)
+add_library(gb_core STATIC ${GB_CORE_SOURCES})
+target_include_directories(gb_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(gb_core PUBLIC emu_common emu_warnings)
+
 # ---- SNES core (M14: the 65C816; M15: the 5A22 system, PPU registers, cartridge) ----
 file(GLOB SNES_CORE_SOURCES CONFIGURE_DEPENDS snes/core/*.cpp)
 add_library(snes_core STATIC ${SNES_CORE_SOURCES})
@@ -237,6 +243,47 @@ if(NUKORA_HOLYMAPPEREL_ROMS)
   endforeach()
 else()
   message(STATUS "Holy Mapperel ROMs not found in ${NUKORA_HOLYMAPPEREL_DIR}: skipping holymapperel_* tests")
+endif()
+
+# ---- Game Boy: the SM83 ----
+# SingleStepTests' sm83 suite (192 MB; not in this repository):
+#   git clone --depth 1 https://github.com/SingleStepTests/sm83 gb/tests/data/sm83
+add_executable(sm83_test gb/tests/sm83_test.cpp)
+target_link_libraries(sm83_test PRIVATE gb_core)
+set(NUKORA_SM83_TESTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/data/sm83/v1 CACHE PATH
+    "Folder with SingleStepTests' sm83 v1/*.json files")
+if(EXISTS ${NUKORA_SM83_TESTS_DIR}/00.json)
+  add_test(NAME sm83_singlestep COMMAND sm83_test ${NUKORA_SM83_TESTS_DIR})
+  set_tests_properties(sm83_singlestep PROPERTIES TIMEOUT 600)
+else()
+  message(STATUS "SM83 SingleStepTests not found in ${NUKORA_SM83_TESTS_DIR}: skipping sm83_singlestep")
+endif()
+
+# ---- Game Boy: test ROMs (c-sp/game-boy-test-roms release zip, unzipped; not in this repository) ----
+add_executable(gb_test_runner gb/tests/gb_test_runner.cpp)
+target_link_libraries(gb_test_runner PRIVATE gb_core)
+set(NUKORA_GB_TEST_ROMS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/roms/game-boy-test-roms CACHE PATH
+    "Folder with the unzipped c-sp/game-boy-test-roms release")
+if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
+  set(blargg ${NUKORA_GB_TEST_ROMS_DIR}/blargg)
+  add_test(NAME gb_blargg_cpu_instrs COMMAND gb_test_runner ${blargg}/cpu_instrs/cpu_instrs.gb --seconds 60 --quiet)
+  add_test(NAME gb_blargg_instr_timing COMMAND gb_test_runner ${blargg}/instr_timing/instr_timing.gb --seconds 5 --quiet)
+  set_tests_properties(gb_blargg_cpu_instrs PROPERTIES TIMEOUT 300)
+  # mooneye's acceptance tests that pass so far (M28: the CPU's timing and the timer; M29 adds the rest).
+  set(NUKORA_GB_MOONEYE_TESTS
+      bits/mem_oam bits/reg_f bits/unused_hwio-GS boot_regs-dmgABC di_timing-GS div_timing ei_timing
+      halt_ime0_ei halt_ime0_nointr_timing halt_ime1_timing halt_ime1_timing2-GS if_ie_registers instr/daa
+      interrupts/ie_push intr_timing oam_dma/reg_read pop_timing rapid_di_ei reti_intr_timing
+      serial/boot_sclk_align-dmgABCmgb timer/div_write timer/tim00 timer/tim00_div_trigger timer/tim01
+      timer/tim01_div_trigger timer/tim10 timer/tim10_div_trigger timer/tim11 timer/tim11_div_trigger
+      timer/tima_reload timer/tima_write_reloading timer/tma_write_reloading)
+  foreach(t ${NUKORA_GB_MOONEYE_TESTS})
+    string(REPLACE "/" "_" name ${t})
+    add_test(NAME gb_mooneye_${name}
+             COMMAND gb_test_runner ${NUKORA_GB_TEST_ROMS_DIR}/mooneye-test-suite/acceptance/${t}.gb --seconds 10 --quiet)
+  endforeach()
+else()
+  message(STATUS "Game Boy test ROMs not found in ${NUKORA_GB_TEST_ROMS_DIR}: skipping gb_blargg_* tests")
 endif()
 
 # ---- SNES: the 65C816 ----

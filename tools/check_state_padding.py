@@ -12,7 +12,7 @@ two runs of the same game would give different states, and input recordings
 (which compare state checksums) would report drift that is not there. Fill
 each gap with an explicit zeroed field, e.g. `u8 pad[3] = {};`.
 
-This lists every struct in nes/core, snes/core and testcore with a gap, and
+This lists every struct in nes/core, snes/core, gb/core and testcore with a gap, and
 whether it is saved whole. Whole classes (saved member by member) and structs
 saved field by field may have gaps; the rest may not, and make this fail.
 
@@ -25,7 +25,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIRS = ["nes/core", "snes/core", "testcore"]
+DIRS = ["nes/core", "snes/core", "gb/core", "testcore"]
 PRIM = {"u8": 1, "s8": 1, "bool": 1, "_Bool": 1, "char": 1, "u16": 2, "s16": 2, "u32": 4, "s32": 4,
         "int": 4, "float": 4, "unsigned int": 4, "u64": 8, "s64": 8, "double": 8, "size_t": 8,
         "long": 8, "unsigned long": 8}
