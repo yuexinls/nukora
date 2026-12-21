@@ -476,6 +476,16 @@ if(EXISTS "${NUKORA_GB_LINKS_AWAKENING}")
   add_test(NAME gb_game_links_awakening COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING}" --seconds 40
            --keys start,start,a,start,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a --crc 94C79FE5)  # the name screen
 endif()
+set(NUKORA_GB_LINKS_AWAKENING_DX "${NUKORA_GB_GAMES}/Legend of Zelda, The - Link's Awakening DX (USA, Europe) (Rev 2) (SGB Enhanced) (GB Compatible).gbc")
+set(NUKORA_GB_POKEMON_CRYSTAL "${NUKORA_GB_GAMES}/Pokemon - Crystal Version (USA, Europe) (Rev 1).gbc")
+if(EXISTS "${NUKORA_GB_LINKS_AWAKENING_DX}")
+  add_test(NAME gb_game_links_awakening_dx COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING_DX}" --model cgb
+           --seconds 15 --crc CEB16F24)  # the storm at sea
+endif()
+if(EXISTS "${NUKORA_GB_POKEMON_CRYSTAL}")
+  add_test(NAME gb_game_pokemon_crystal COMMAND gb_test_runner "${NUKORA_GB_POKEMON_CRYSTAL}" --model cgb
+           --seconds 40 --crc 31DDA630)  # Suicune in the intro
+endif()
 # The player's boot ROMs (never part of Nukora): dmg_boot.bin and cgb_boot.bin in
 # gb/tests/firmware/ (or point NUKORA_GB_FIRMWARE elsewhere).
 set(NUKORA_GB_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/firmware" CACHE PATH "Folder with dmg_boot.bin / cgb_boot.bin (optional)")
@@ -503,6 +513,7 @@ foreach(candidate "${NES_ROMS}/nestest.nes" "${NUKORA_TMZ}" "${NUKORA_MMX2}"
                   "${NUKORA_GB_TEST_ROMS_DIR}/rtc3test/rtc3test.gb"
                   "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb"
                   "${NUKORA_GB_TEST_ROMS_DIR}/cgb-acid2/cgb-acid2.gbc"
+                  "${NUKORA_GB_GAMES}/Pokemon - Crystal Version (USA, Europe) (Rev 1).gbc"
                   "${NUKORA_GB_POKEMON_RED}" "${NUKORA_GB_LINKS_AWAKENING}")
   if(EXISTS "${candidate}")
     list(APPEND NUKORA_DETERMINISM_GAMES "${candidate}")

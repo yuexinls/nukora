@@ -71,7 +71,7 @@ hash; metadata owned by the library; IPS/BPS applied at load.
 M5's exit criterion ("SMB / Donkey Kong playable") cannot be checked without
 commercial ROMs; it needs a homebrew/demo ROM run on the user's machine.
 
-## Tests (405 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
+## Tests (407 in ctest here with every ROM folder, both SingleStepTests suites and the Qt shell)
 - M18 added: `snes_ppu_test` (hand-made scenes, pixel by pixel: tiles,
   palettes, flips, the one-line offset, 16x16 tiles and 64-wide maps, BG3
   priority, sprites (sizes, flips, X wrap, OAM order over priority, OAMADD
@@ -1441,7 +1441,7 @@ games for regressions.
     it: games that rewrite STAT from their interrupt handlers (Link's
     Awakening's HUD split does) got extra STAT interrupts. Found by SameSuite
     hdma_mode0 (its halt woke at once). The likeliest cause of both flickers;
-    not confirmed (no Link's Awakening DX here).
+    It was not (the user: "didn't seem to fix anything, graphically"), see below.
   - The mode-0 STAT source no longer rises in line 0's first 4 dots after
     V-blank (STAT shows mode 0 there, but the interrupt does not come).
   - HDMA5 written with bit 7 = 0 while an H-blank DMA runs: stops it, and the
@@ -1462,6 +1462,56 @@ games for regressions.
     CGB screenshot), gb_game_links_awakening_colorized (CRC of the beach at
     30 s; pink, as the real CGB colours it). cpu_instrs passes after either
     boot ROM. gb_test_runner --boot <file>.
+  - Then with the user's Link's Awakening DX and Pokémon Crystal (played
+    here through a scratch harness: scripted input, save states, contact
+    sheets of frames): the HUD shifted 4 pixels left on every other frame
+    while the screen scrolled sideways. The window (WX = 7) started at pixel
+    0 before the background's SCX & 7 discard had run, and the leftover
+    discard ate the window's first pixels. Fixed: starting the window resets
+    the discard (7 - WX below 7, else 0). Same bug on the DMG (Link's
+    Awakening too). gb_system_test test_window_fine_scroll (both models).
+  - Chomp's (BowWow's) chain: the game puts 2 links in OAM on one frame and
+    3 at other positions on the next (and swaps another object in and out of
+    a slot): its own flicker, shown frame for frame as OAM holds it; the
+    real LCD's slowness blended it (the game's makers call it a
+    "semi-translucent chain"). The user, ghosting on: several faint balls,
+    flickering. The ghosting blended each frame with the last *shown* (already
+    blended) picture, so a sprite drawn every other frame pulsed between 1/3
+    and 2/3; now it blends with the last frame as drawn: a steady half
+    (gb_console_test checks a picture inverted every frame).
+  - Win+Shift+S (the snipping tool) dropped the game to ~50 fps: with display
+    sync the emulation thread stepped only on the display's ticks, and the
+    1.5-period fallback never fired for ticks that came merely late. Now
+    EmulationThread keeps the console's own schedule beside the ticks: a step
+    of its own whenever the ticks fall half a frame behind (lead capped at one
+    period; a stall of over 4 periods is forgotten, not caught up).
+    emu_thread_test: slow ticks (33/s) still give the console's 50 steps/s.
+    Applies to every console.
+    That first version (one zip, never released) was wrong twice: against the
+    console's exact rate, a 60 Hz screen gave NES/SNES games a slipped-in step
+    every 3-5 s (a skipped frame); and ticks at 50/s gave 66.7 steps/s (a late
+    tick after an own step lost its credit). Now SyncClock
+    (frontend/frame_pacer.h): ticks up to 2% slow lead alone, slower ones are
+    filled to 58.6-60 steps/s; frame_pacer_test simulates 10 minutes of each.
+    The diagnosis was doubtful too: on the user's 180 Hz screen backend.cpp
+    already catches up missed refreshes and turns sync off when presents get
+    slow. Likelier: Windows 11 stops honouring timeBeginPeriod (and may slow
+    the process) while a window is fully covered, as by the snipping overlay
+    (Microsoft's timeBeginPeriod page). refuse_power_throttling()
+    (emu_thread.cpp, SetProcessInformation) opts out; compiled here with
+    MinGW, **unconfirmed on Windows**. If it still drops: nukora.log's "slow
+    step" / "interface thread blocked" lines.
+  - The user again: the flicker is there WITHOUT ghosting, and on other
+    entities as they move. Checked with ghosting off: 8,495 sprites over
+    several scenes drawn exactly as OAM says, 0 differences. The game does it:
+    its frame counter ($FFE7, +1 every frame) picks the frame. The chain is
+    3 links on even frames and 2 on odd ones (600 of 600); the shadows (tile
+    $26) are written behind "LDH A,($E7); AND 1; RET NZ" (file offsets $1AE9E,
+    $579BE with XOR C, $B5DA). On a sharp fast screen (the user's: 180 Hz) that
+    is a plain 30 Hz flicker; the real LCD smeared it. Not an emulation bug;
+    the answer is LCD ghosting.
+  - ctest: gb_game_links_awakening_dx (the storm at 15 s), gb_game_pokemon_crystal
+    (Suicune at 40 s); Crystal in determinism_test.
   - SameSuite's sources (cloned to /tmp with the user's OK, read only) settle
     hdma_lcd_off / hdma_mode0 (both pass now). Its APU tests check the NRx2
     write glitch and channel timing to the 2 MHz clock: still failing.

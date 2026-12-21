@@ -107,7 +107,6 @@ void GbConsole::run_frame() {
 }
 
 void GbConsole::render() {
-  previous_ = picture_;
   const u16* px = gb_->ppu().frame();
   if (gb_->ppu().cgb_hardware()) {
     for (size_t i = 0; i < picture_.size(); ++i) {
@@ -126,12 +125,14 @@ void GbConsole::render() {
     const u32* pal = kPalettes[palette_];
     for (size_t i = 0; i < picture_.size(); ++i) picture_[i] = pal[px[i] & 3];
   }
-  if (ghosting_) {
-    for (size_t i = 0; i < picture_.size(); ++i) {
-      const u32 a = picture_[i], b = previous_[i];
-      // Each channel halfway between this frame and the last.
-      picture_[i] = ((a & 0xFEFEFE) >> 1) + ((b & 0xFEFEFE) >> 1) + (a & b & 0x010101);
-    }
+  // Ghosting: each channel halfway between this frame and the last one as the
+  // game drew it (not as last shown: blending into the blended picture made a
+  // sprite drawn every other frame pulse between 1/3 and 2/3, as BowWow's
+  // chain did; this way it stays at a steady half).
+  for (size_t i = 0; i < picture_.size(); ++i) {
+    const u32 a = picture_[i], b = previous_[i];
+    previous_[i] = a;
+    if (ghosting_) picture_[i] = ((a & 0xFEFEFE) >> 1) + ((b & 0xFEFEFE) >> 1) + (a & b & 0x010101);
   }
 }
 
@@ -235,7 +236,7 @@ std::vector<OptionDesc> GbConsole::options() const {
 bool GbConsole::set_option(const std::string& id, int choice) {
   if (id == "palette" && choice >= 0 && choice <= 2) {
     palette_ = choice;
-    if (loaded_) render(), previous_ = picture_;
+    if (loaded_) render(), render();  // (twice: the ghost of the old colours goes too)
     return true;
   }
   if (id == "lcd_ghosting" && (choice == 0 || choice == 1)) {
@@ -248,7 +249,7 @@ bool GbConsole::set_option(const std::string& id, int choice) {
   }
   if (id == "color_correction" && (choice == 0 || choice == 1)) {
     correction_ = choice;
-    if (loaded_) render(), previous_ = picture_;
+    if (loaded_) render(), render();  // (twice: the ghost of the old colours goes too)
     return true;
   }
   if (id == "sound" && (choice == 0 || choice == 1)) {

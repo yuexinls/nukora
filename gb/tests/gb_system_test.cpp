@@ -316,6 +316,41 @@ void test_cgb() {
   CHECK(!dmg.load(rom, error));
 }
 
+// A window at WX = 7 starts at the screen's left edge whatever SCX's fine
+// scroll (Link's Awakening's HUD shifted 4 pixels every other frame while the
+// screen scrolled sideways).
+void test_window_fine_scroll() {
+  const std::vector<u8> code = {
+      0xAF, 0xE0, 0x40,                    // LCD off
+      0x21, 0x10, 0x80, 0x06, 0x08,        // HL = $8010 (tile 1), B = 8
+      0x3E, 0x80, 0x22, 0x22, 0x05, 0x20, 0xFB,  // each row: its left pixel colour 3
+      0x21, 0x00, 0x9C, 0x01, 0x00, 0x04,  // the $9C00 map ...
+      0x3E, 0x01, 0x22, 0x0B, 0x78, 0xB1, 0x20, 0xF8,  // ... all tile 1
+      0x3E, 0x04, 0xE0, 0x43,              // SCX = 4
+      0xAF, 0xE0, 0x4A,                    // WY = 0
+      0x3E, 0x07, 0xE0, 0x4B,              // WX = 7
+      0x3E, 0xE4, 0xE0, 0x47,              // BGP
+      0x3E, 0xF1, 0xE0, 0x40,              // LCD on: window at $9C00, tiles at $8000
+      0x18, 0xFE,
+  };
+  std::vector<u8> rom = make_rom(0x00, 0x00, {0x00, 0xC3, 0x50, 0x01});
+  std::memcpy(&rom[0x150], code.data(), code.size());
+  for (GameBoy::Model model : {GameBoy::Model::Dmg, GameBoy::Model::Cgb}) {
+    GameBoy gb;
+    gb.set_model(model);
+    std::string error;
+    CHECK(gb.load(rom, error));
+    for (int i = 0; i < 4; ++i) gb.run_frame();
+    const u16* px = gb.ppu().frame();
+    const bool cgb = model == GameBoy::Model::Cgb;
+    auto dark = [&](int x) { return cgb ? px[70 * 160 + x] != 0xFFFF : (px[70 * 160 + x] & 3) == 3; };
+    CHECK(dark(0));
+    CHECK(!dark(1));
+    CHECK(!dark(4));
+    CHECK(dark(8));
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -325,5 +360,6 @@ int main() {
   test_boot_rom();
   test_states();
   test_cgb();
+  test_window_fine_scroll();
   return test_exit_code("gb_system_test");
 }

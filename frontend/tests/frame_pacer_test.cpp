@@ -4,6 +4,7 @@
 // If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
+#include <algorithm>
 #include <cmath>
 
 #include "common/tests/test_util.h"
@@ -11,8 +12,50 @@
 
 using namespace emu;
 using emu::frontend::FramePacer;
+using emu::frontend::SyncClock;
+
+// Ten minutes of display ticks at `tick_hz` for a console at `core_hz`, in
+// simulated time: how many steps SyncClock slipped in, and the steps per second.
+struct SyncRun {
+  int own = 0;
+  double rate = 0;
+};
+SyncRun sync_run(double core_hz, double tick_hz) {
+  const u64 kStart = 1'000'000'000, kEnd = kStart + 600'000'000'000;
+  u64 now = kStart, tick = 1;
+  auto tick_time = [&](u64 n) { return kStart + static_cast<u64>(static_cast<double>(n) * 1e9 / tick_hz); };
+  SyncClock clock(static_cast<u64>(1e9 / core_hz), now);
+  SyncRun r;
+  int steps = 0;
+  while (now < kEnd) {
+    ++steps;
+    const u64 deadline = clock.deadline(now);
+    if (tick_time(tick) <= deadline) {
+      now = std::max(now, tick_time(tick++));
+    } else {
+      now = deadline;
+      ++r.own;
+    }
+  }
+  r.rate = steps / 600.0;
+  return r;
+}
+
+void test_sync_clock() {
+  // A screen a little slower than the console leads alone: nothing slipped in.
+  CHECK_EQ(sync_run(60.0988, 60.0).own, 0);
+  CHECK_EQ(sync_run(60.0988, 59.94).own, 0);
+  CHECK_EQ(sync_run(59.7275, 59.7275).own, 0);
+  // Slow ticks: close to the console's own speed, neither slower nor faster.
+  for (const double ticks : {5.0, 20.0, 30.0, 45.0, 50.0, 55.0, 58.0}) {
+    const SyncRun slow = sync_run(59.7275, ticks);
+    CHECK(slow.own > 0);
+    CHECK(slow.rate > 58.5 && slow.rate < 60.1);
+  }
+}
 
 int main(int, char**) {
+  test_sync_clock();
   // The constant really is the NTSC rate.
   CHECK(std::fabs(1e9 / FramePacer::kNtscFramePeriodNs - 60.0988) < 0.0001);
 

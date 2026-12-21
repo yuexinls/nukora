@@ -299,7 +299,9 @@ void Ppu::output_pixel() {
     fetch_x_ = 0;
     fetch_step_ = 0;
     bg_size_ = 0;
-    if (wx_ < 7) discard_ = u8(7 - wx_);
+    // (the background's SCX discard does not carry into the window: at WX = 7
+    // the HUD of Link's Awakening DX shifted with the fine scroll)
+    discard_ = wx_ < 7 ? u8(7 - wx_) : 0;
     return;
   }
   const Pixel bg = bg_fifo_[bg_head_++];

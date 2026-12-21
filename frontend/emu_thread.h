@@ -62,8 +62,9 @@ class EmulationThread {
 
   // Display sync: instead of keeping its own time, the worker runs one step per
   // tick() (from the display's vsync), so frames line up with screen refreshes.
-  // If no tick comes for 1.5 frame periods (window minimized, no vsync), it
-  // falls back to its own clock until ticks come again. Thread-safe.
+  // When the ticks fall half a frame behind the console's own rate (window
+  // minimized, no vsync, a slow compositor), it steps on its own clock too, so
+  // the game never runs slower than its real speed. Thread-safe.
   void set_display_sync(bool on);
   bool display_sync() const { return display_sync_; }
   void tick(int steps = 1);  // at most 2 steps are kept waiting

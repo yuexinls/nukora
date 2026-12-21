@@ -85,7 +85,7 @@ class GbConsole final : public Console {
   s64 clock_time_ = 0;
   bool fixed_clock_ = false;
   std::array<u32, 160 * 144> picture_{};
-  std::array<u32, 160 * 144> previous_{};  // the last frame's colours, for ghosting
+  std::array<u32, 160 * 144> previous_{};  // the last frame's colours as drawn (not blended), for ghosting
   StereoResampler resampler_;
 };
 

@@ -135,6 +135,35 @@ void test_picture_and_sound() {
   CHECK(c.set_option("palette", 1));
   c.run_frame();
   CHECK_EQ(c.video().pixels[0], 0x000000u);  // (unchanged picture: stays)
+  // A picture that alternates every frame (BGP inverted each V-blank, as a
+  // game flickers a sprite) stays at a steady half with ghosting.
+  {
+    std::vector<u8> flick = black_rom();
+    size_t end = 0x150;
+    while (!(flick[end] == 0x18 && flick[end + 1] == 0xFE)) ++end;
+    flick[end] = 0xC3, flick[end + 1] = 0x00, flick[end + 2] = 0x02;  // JP $0200
+    const std::vector<u8> loop = {
+        0xF0, 0x44, 0xFE, 0x90, 0x20, 0xFA,  // wait for LY = 144
+        0xF0, 0x47, 0x2F, 0xE0, 0x47,        // BGP = ~BGP
+        0xF0, 0x44, 0xFE, 0x90, 0x28, 0xFA,  // wait for LY != 144
+        0x18, 0xED,                          // again
+    };
+    std::memcpy(&flick[0x200], loop.data(), loop.size());
+    GbConsole g;
+    CHECK(g.load(flick.data(), flick.size(), error));
+    CHECK(g.set_option("lcd_ghosting", 1));
+    for (int i = 0; i < 20; ++i) g.run_frame();
+    const u32 one = g.video().pixels[80 * 160 + 80];
+    g.run_frame();
+    const u32 two = g.video().pixels[80 * 160 + 80];
+    CHECK_EQ(one, two);
+    CHECK_EQ(one, 0x557A0Fu);  // halfway between the darkest and lightest green
+    CHECK(g.set_option("lcd_ghosting", 0));
+    g.run_frame();
+    const u32 three = g.video().pixels[80 * 160 + 80];
+    g.run_frame();
+    CHECK(three != g.video().pixels[80 * 160 + 80]);  // (without: it flickers)
+  }
   // 48000 samples a second.
   std::vector<s16> buf(48000 * 2, 123);
   size_t got = c.drain_audio(buf.data(), buf.size() / 2);
