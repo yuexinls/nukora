@@ -233,6 +233,7 @@ FocusScope {
             radius: Theme.radiusCard
             color: Theme.surface
             border.color: Theme.borderSubtle
+            border.width: 2
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 10
@@ -259,7 +260,7 @@ FocusScope {
                     }
                     Label {
                         width: parent.width
-                        text: page.last.hash ? page.last.systemName + "  ·  " + page.last.lastPlayedText : qsTr("Or drop a game on this window")
+                        text: page.last.hash ? page.last.systemName + "  ·  Played " + page.last.lastPlayedText : qsTr("Or drop a game on this window")
                         font.pixelSize: Theme.caption
                         color: Theme.textSecondary
                         elide: Text.ElideRight
