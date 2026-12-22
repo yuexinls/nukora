@@ -72,6 +72,7 @@ void Snes::power() {
   if (spc7110_) spc7110_->power();
   if (obc1_) obc1_->power();
   if (cx4_) cx4_->power();
+  if (device_) device_->power();
 }
 
 void Snes::reset() {
@@ -80,6 +81,7 @@ void Snes::reset() {
   apu_.catch_up(cpu_.clock());
   apu_.reset();
   cpu_.reset();
+  if (device_) device_->reset(cpu_.clock());
   if (gsu_) {
     gsu_->reset();
     gsu_->run_until(cpu_.clock());  // (its clock joins the CPU's)
@@ -121,6 +123,10 @@ u8 Snes::read_a_bus(u32 addr, u8 open_bus) {
       if (a == 0x4016 || a == 0x4017 || (a >= 0x4200 && a < 0x4220) || a >= 0x4300) return cpu_.io_read(u16(a));
       return open_bus;
     }
+  }
+  if (device_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) {
+    device_->run_until(cpu_.clock());
+    return device_->read(u16(a), open_bus);
   }
   if (gsu_) return gsu_read(addr, open_bus);
   if (obc1_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) return obc1_->read(u16(a));
@@ -228,6 +234,11 @@ void Snes::write_a(u32 addr, u8 data) {
       return;
     }
   }
+  if (device_ && !(bank & 0x40) && a >= 0x6000 && a < 0x8000) {
+    device_->run_until(cpu_.clock());
+    device_->write(u16(a), data);
+    return;
+  }
   if (gsu_) {
     gsu_write(addr, data);
     return;
@@ -308,6 +319,7 @@ void Snes::serialize(Archive& ar) {
   ppu_.serialize(ar);
   cpu_.serialize(ar);
   apu_.serialize(ar);
+  ar.require(wram_addr_ < 0x20000 && apu_.cpu_clock() <= cpu_.clock() && cpu_.clock() - apu_.cpu_clock() < Apu::kMaxLag);
   if (gsu_) gsu_->serialize(ar);
   if (nec_) nec_->serialize(ar);
   if (sa1_) sa1_->serialize(ar);

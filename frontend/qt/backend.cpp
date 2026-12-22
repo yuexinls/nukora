@@ -27,6 +27,7 @@
 #include <QShortcutEvent>
 
 #include "frontend/sdl/sdl_gamepads.h"
+#include "gb/core/gb_console.h"
 
 namespace emu::frontend {
 
@@ -96,7 +97,9 @@ void Backend::attachWindow(QQuickWindow* window) {
   window_ = window;
   pointer_refresh_.reset();
   if (!window) return;
-  sync_allowed_ = QQuickWindow::graphicsApi() != QSGRendererInterface::Software;
+  // (The software renderer has no vsync. Chosen by QT_QUICK_BACKEND, only the backend's name says so.)
+  sync_allowed_ = QQuickWindow::graphicsApi() != QSGRendererInterface::Software &&
+                  QQuickWindow::sceneGraphBackend() != QLatin1String("software");
   auto read_refresh = [this] {
     refresh_hz_ = window_ && window_->screen() ? window_->screen()->refreshRate() : 0.0;
   };
@@ -359,6 +362,13 @@ void Backend::restartGame() {
   if (hasGame()) openFile(gamePath());
 }
 
+emu::Screen Backend::screen() const {
+  Console* c = const_cast<Session&>(session_).console();
+  return c && hasGame() ? c->system().screen : emu::Screen::Tv;
+}
+
+QColor Backend::panelColor() const { return QColor(QRgb(emu::gb::GbConsole::lightest(gbPalette()))); }
+
 double Backend::pixelAspect() const {
   Console* c = const_cast<Session&>(session_).console();
   return c && hasGame() && c->system().pixel_aspect > 0 ? c->system().pixel_aspect : 1.0;
@@ -402,6 +412,34 @@ void Backend::setGbColorize(bool on) {
   if (on == gbColorize()) return;
   session_.set_core_option("colorize", on ? 1 : 0);
   emit gbColorizeChanged();
+}
+
+void Backend::setGbSuper(int choice) {
+  if (choice == gbSuper() || choice < 0 || choice > 2) return;
+  session_.set_core_option("super_game_boy", choice);
+  emit gbSuperChanged();
+}
+
+void Backend::setGbSuperDual(bool on) {
+  if (on == gbSuperDual()) return;
+  session_.set_core_option("super_dual", on ? 1 : 0);
+  emit gbSuperDualChanged();
+}
+
+void Backend::setGbSuperProgram(bool on) {
+  if (on == gbSuperProgram()) return;
+  session_.set_core_option("super_program", on ? 1 : 0);
+  emit gbSuperProgramChanged();
+}
+
+void Backend::setGbSuperAll(bool on) {
+  if (on == gbSuperAll()) return;
+  session_.set_core_option("super_all", on ? 1 : 0);
+  emit gbSuperAllChanged();
+}
+
+bool Backend::gbSuperFound(int model) const {
+  return emu::gb::GbConsole::super_files_found(session_.firmware_folder(), model);
 }
 
 void Backend::setNoSpriteLimit(bool on) {

@@ -42,7 +42,8 @@ class Apu {
   // not state (the registers and PCM12/34 are the same either way).
   void set_clean_output(bool on) { clean_ = on; }
   void reset();                  // power-on: everything off
-  void post_boot();              // the DMG boot ROM's hand-over (its "ding" over: channel 1 on, silent)
+  void post_boot();
+  void silence_boot_sound() { sq_[0].on = false; }  // (the Super Game Boy plays none)              // the DMG boot ROM's hand-over (its "ding" over: channel 1 on, silent)
   void tick();                   // one M-cycle
   void frame_sequencer_step();   // DIV bit 4 fell (the console calls this)
 

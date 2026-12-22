@@ -69,7 +69,7 @@ target_link_libraries(nes_core PUBLIC emu_common emu_warnings)
 file(GLOB GB_CORE_SOURCES CONFIGURE_DEPENDS gb/core/*.cpp)
 add_library(gb_core STATIC ${GB_CORE_SOURCES})
 target_include_directories(gb_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(gb_core PUBLIC emu_common emu_warnings)
+target_link_libraries(gb_core PUBLIC snes_core emu_common emu_warnings)  # (snes: a Super Game Boy)
 
 # ---- SNES core (M14: the 65C816; M15: the 5A22 system, PPU registers, cartridge) ----
 file(GLOB SNES_CORE_SOURCES CONFIGURE_DEPENDS snes/core/*.cpp)
@@ -264,7 +264,10 @@ target_link_libraries(gb_console_test PRIVATE gb_core frontend_lib)
 add_test(NAME gb_console_test COMMAND gb_console_test)
 add_executable(gb_fuzz_test gb/tests/gb_fuzz_test.cpp)
 target_link_libraries(gb_fuzz_test PRIVATE gb_core)
-add_test(NAME gb_fuzz_test COMMAND gb_fuzz_test 200)
+add_executable(sgb_test gb/tests/sgb_test.cpp)
+target_link_libraries(sgb_test PRIVATE gb_core)
+add_test(NAME sgb_test COMMAND sgb_test)
+add_test(NAME gb_fuzz_test COMMAND gb_fuzz_test 200 "${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/firmware")
 # Not a test: plays a ROM into a WAV file.
 add_executable(gb_play gb/tests/gb_play.cpp)
 target_link_libraries(gb_play PRIVATE gb_core)
@@ -326,6 +329,14 @@ if(EXISTS ${NUKORA_GB_TEST_ROMS_DIR}/blargg/cpu_instrs/cpu_instrs.gb)
            --expect ${roms}/rtc3test/rtc3test-sub-second-writes-dmg.png --seconds 28)
   add_test(NAME gb_rtc3test_basic_cgb COMMAND gb_test_runner ${roms}/rtc3test/rtc3test.gb --model cgb --keys a
            --expect ${roms}/rtc3test/rtc3test-basic-tests-cgb.png --seconds 15)
+  # The Super Game Boy (M36): its Game Boy's start, and its players (SameSuite).
+  foreach(model sgb sgb2)
+    foreach(rom ${mooneye}/acceptance/boot_regs-${model}.gb ${mooneye}/acceptance/boot_hwio-S.gb ${mooneye}/acceptance/boot_div-S.gb ${mooneye}/acceptance/boot_div2-S.gb
+                ${roms}/same-suite/sgb/command_mlt_req.gb ${roms}/same-suite/sgb/command_mlt_req_1_incrementing.gb)
+      get_filename_component(name ${rom} NAME_WE)
+      add_test(NAME gb_${model}_${name} COMMAND gb_test_runner ${rom} --model ${model} --seconds 10 --quiet)
+    endforeach()
+  endforeach()
   # The Game Boy Color (M32): the same CPU tests on the Color, its PPU, sound and registers.
   add_test(NAME gb_cgb_blargg_cpu_instrs COMMAND gb_test_runner ${blargg}/cpu_instrs/cpu_instrs.gb --model cgb --quiet)
   add_test(NAME gb_cgb_blargg_instr_timing COMMAND gb_test_runner ${blargg}/instr_timing/instr_timing.gb --model cgb --quiet)
@@ -422,6 +433,9 @@ target_link_libraries(snes_power_cycle_check PRIVATE snes_core frontend_lib)
 add_executable(snes_console_test snes/tests/snes_console_test.cpp)
 target_link_libraries(snes_console_test PRIVATE snes_core frontend_lib)
 add_test(NAME snes_console_test COMMAND snes_console_test)
+add_executable(snes_fuzz_test snes/tests/snes_fuzz_test.cpp)
+target_link_libraries(snes_fuzz_test PRIVATE snes_core)
+add_test(NAME snes_fuzz_test COMMAND snes_fuzz_test)
 add_executable(snes_gsu_test snes/tests/snes_gsu_test.cpp)
 target_link_libraries(snes_gsu_test PRIVATE snes_core)
 add_test(NAME snes_gsu_test COMMAND snes_gsu_test)
@@ -497,13 +511,22 @@ if(EXISTS "${NUKORA_GB_LINKS_AWAKENING_DX}")
   add_test(NAME gb_game_links_awakening_dx COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING_DX}" --model cgb
            --seconds 15 --crc CEB16F24)  # the storm at sea
 endif()
+# On a Super Game Boy: the border, colours and all (the pictures checked by eye).
+if(EXISTS "${NUKORA_GB_POKEMON_RED}")
+  add_test(NAME gb_game_pokemon_red_sgb COMMAND gb_test_runner "${NUKORA_GB_POKEMON_RED}" --model sgb --seconds 22
+           --keys start,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,a --crc EF678A9D)  # Oak
+endif()
+if(EXISTS "${NUKORA_GB_LINKS_AWAKENING_DX}")
+  add_test(NAME gb_game_links_awakening_dx_sgb COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING_DX}" --model sgb
+           --seconds 40 --crc 872FA09B)  # the beach
+endif()
 if(EXISTS "${NUKORA_GB_POKEMON_CRYSTAL}")
   add_test(NAME gb_game_pokemon_crystal COMMAND gb_test_runner "${NUKORA_GB_POKEMON_CRYSTAL}" --model cgb
            --seconds 40 --crc 31DDA630)  # Suicune in the intro
 endif()
 # The player's boot ROMs (never part of Nukora): dmg_boot.bin and cgb_boot.bin in
 # gb/tests/firmware/ (or point NUKORA_GB_FIRMWARE elsewhere).
-set(NUKORA_GB_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/firmware" CACHE PATH "Folder with dmg_boot.bin / cgb_boot.bin (optional)")
+set(NUKORA_GB_FIRMWARE "${CMAKE_CURRENT_SOURCE_DIR}/gb/tests/firmware" CACHE PATH "Folder with dmg_boot.bin / cgb_boot.bin / the Super Game Boy's files (optional)")
 if(EXISTS "${NUKORA_GB_FIRMWARE}/dmg_boot.bin" AND EXISTS "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb")
   add_test(NAME gb_boot_dmg COMMAND gb_test_runner "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2.gb"
            --boot "${NUKORA_GB_FIRMWARE}/dmg_boot.bin" --expect "${NUKORA_GB_TEST_ROMS_DIR}/dmg-acid2/dmg-acid2-dmg.png" --seconds 8)
@@ -519,6 +542,18 @@ if(EXISTS "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" AND EXISTS "${NUKORA_GB_LINKS_AWA
   add_test(NAME gb_game_links_awakening_colorized COMMAND gb_test_runner "${NUKORA_GB_LINKS_AWAKENING}" --model cgb
            --boot "${NUKORA_GB_FIRMWARE}/cgb_boot.bin" --seconds 30 --crc D9882B30)
 endif()
+# The whole Super Game Boy: with the player's sgb1.rom, sgb2.rom, sgb_boot.bin
+# and sgb2_boot.bin in the same folder, both programs too (else only the chip).
+add_executable(super_game_boy_test gb/tests/super_game_boy_test.cpp)
+target_link_libraries(super_game_boy_test PRIVATE frontend_lib gb_core)
+set(NUKORA_SUPER_GAMES "")
+if(EXISTS "${NUKORA_GB_POKEMON_RED}")
+  list(APPEND NUKORA_SUPER_GAMES "${NUKORA_GB_POKEMON_RED}" 1 1200 B5D1F972 "${NUKORA_GB_POKEMON_RED}" 2 1200 E1AF0F0E)
+endif()
+if(EXISTS "${NUKORA_GB_LINKS_AWAKENING}")  # (not made for it: the palette comes from the program's own list)
+  list(APPEND NUKORA_SUPER_GAMES "${NUKORA_GB_LINKS_AWAKENING}" 1 1400 B827FD2B "${NUKORA_GB_LINKS_AWAKENING}" 2 1400 31DF4B10)
+endif()
+add_test(NAME super_game_boy_test COMMAND super_game_boy_test "${NUKORA_GB_FIRMWARE}" ${NUKORA_SUPER_GAMES})
 
 # ---- speed (not a test: run it by hand on a game, in Release) ----
 add_executable(core_bench tools/core_bench.cpp)
@@ -548,7 +583,8 @@ foreach(folder "${NUKORA_HOLYMAPPEREL_DIR}" "${NUKORA_SNES_ROMS}/peterlemon/gsu"
 endforeach()
 add_executable(determinism_test frontend/tests/determinism_test.cpp)
 target_link_libraries(determinism_test PRIVATE frontend_lib nes_core)
-add_test(NAME determinism_test COMMAND determinism_test --firmware "${NUKORA_SNES_FIRMWARE}" ${NUKORA_DETERMINISM_GAMES})
+add_test(NAME determinism_test COMMAND determinism_test --firmware "${NUKORA_SNES_FIRMWARE}" --gb-firmware "${NUKORA_GB_FIRMWARE}"
+         ${NUKORA_DETERMINISM_GAMES})
 # Padding inside a struct saved whole makes states differ between runs: this
 # finds it without needing a game (only where clang++ and Python are around).
 find_program(NUKORA_CLANGXX clang++)

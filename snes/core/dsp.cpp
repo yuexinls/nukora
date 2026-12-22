@@ -516,6 +516,21 @@ void Dsp::serialize(Archive& ar) {
   ar.io(t_main_out_);
   ar.io(t_echo_out_);
   ar.io(t_echo_in_);
+  // (What indexes a table or is multiplied: a damaged state must not reach outside.)
+  ar.require(phase_ >= 0 && phase_ < 32 && counter_ >= 0 && counter_ < kCounterRange && noise_ >= 0 && noise_ < 0x8000);
+  ar.require(echo_hist_pos_ >= 0 && echo_hist_pos_ < 8 && echo_offset_ >= 0 && echo_offset_ < 0x8000 && echo_length_ >= 0 &&
+             echo_length_ < 0x8000);
+  auto small = [&](int v) { ar.require(v >= -0x20000 && v <= 0x20000); };
+  for (const Voice& v : voices_) {
+    ar.require(v.buf_pos >= 0 && v.buf_pos <= 8 && v.interp_pos >= 0 && v.interp_pos < 0x8000 && v.brr_addr >= 0 &&
+               v.brr_addr < 0x10000 && v.brr_offset >= 0 && v.brr_offset <= 9 && v.kon_delay >= 0 && v.kon_delay <= 5 &&
+               u8(v.env_mode) <= u8(Sustain) && v.env >= 0 && v.env < 0x800);
+    small(v.hidden_env);
+    for (int s : v.buf) small(s);
+  }
+  for (const auto& pair : echo_hist_) small(pair[0]), small(pair[1]);
+  for (int ch = 0; ch < 2; ++ch) small(t_main_out_[ch]), small(t_echo_out_[ch]), small(t_echo_in_[ch]);
+  small(t_pitch_), small(t_output_), small(t_dir_addr_), small(t_brr_next_addr_), small(t_echo_ptr_);
 }
 
 }  // namespace emu::snes

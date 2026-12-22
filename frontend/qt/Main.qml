@@ -58,6 +58,8 @@ ApplicationWindow {
             view.integerScale = settings.boolValue("view/integerScale", view.integerScale)
             view.tvShape = settings.boolValue("view/tvShape", false)
             view.smoothPixels = settings.boolValue("view/smooth", false)
+            view.tvEffect = settings.intValue("view/tvEffect", 0)
+            view.lcdEffect = settings.intValue("view/lcdEffect", 0)
             window.showTimer = settings.boolValue("view/timer", false)
             if (games) {
                 games.sortKey = settings.intValue("library/sort", 0)
@@ -232,6 +234,17 @@ ApplicationWindow {
             MenuItem { text: qsTr("Fullscreen"); keys: "F11"; onTriggered: window.toggleFullscreen() }
             CheckItem { text: qsTr("Integer scaling"); on: view.integerScale; onChosen: view.integerScale = !view.integerScale }
             CheckItem { text: qsTr("TV pixel shape"); on: view.tvShape; onChosen: view.tvShape = !view.tvShape }
+            Menu {  // (the look of the running console's kind of screen)
+                id: effectMenu
+                title: backend.handheld ? qsTr("Handheld screen look") : qsTr("TV look")
+                enabled: view.effectsPossible
+                readonly property int now: backend.handheld ? view.lcdEffect : view.tvEffect
+                function choose(strength) { if (backend.handheld) view.lcdEffect = strength; else view.tvEffect = strength }
+                CheckItem { text: qsTr("Off"); on: effectMenu.now === 0; onChosen: effectMenu.choose(0) }
+                CheckItem { text: qsTr("Light"); on: effectMenu.now === 1; onChosen: effectMenu.choose(1) }
+                CheckItem { text: qsTr("Standard"); on: effectMenu.now === 2; onChosen: effectMenu.choose(2) }
+                CheckItem { text: qsTr("Strong"); on: effectMenu.now === 3; onChosen: effectMenu.choose(3) }
+            }
             CheckItem { text: qsTr("Mute"); keys: "M"; on: backend.muted; onChosen: backend.muted = !backend.muted }
             CheckItem { text: qsTr("Show the timer"); on: window.showTimer; onChosen: window.showTimer = !window.showTimer }
         }
@@ -401,6 +414,10 @@ ApplicationWindow {
         function onGbColorCorrectionChanged() { if (window.settings) window.settings.setValue("gb/colorCorrection", window.backend.gbColorCorrection) }
         function onGbHardwareClicksChanged() { if (window.settings) window.settings.setValue("gb/hardwareClicks", window.backend.gbHardwareClicks) }
         function onGbColorizeChanged() { if (window.settings) window.settings.setValue("gb/colorize", window.backend.gbColorize) }
+        function onGbSuperChanged() { if (window.settings) window.settings.setValue("gb/super", window.backend.gbSuper) }
+        function onGbSuperDualChanged() { if (window.settings) window.settings.setValue("gb/superDual", window.backend.gbSuperDual) }
+        function onGbSuperProgramChanged() { if (window.settings) window.settings.setValue("gb/superProgram", window.backend.gbSuperProgram) }
+        function onGbSuperAllChanged() { if (window.settings) window.settings.setValue("gb/superAll", window.backend.gbSuperAll) }
         function onScreenshotsAsShownChanged() { if (window.settings) window.settings.setValue("video/screenshotsAsShown", window.backend.screenshotsAsShown) }
         function onBindingsChanged() { if (window.settings) window.settings.setValue("input/bindings", window.backend.bindingsText()) }
     }
@@ -408,6 +425,8 @@ ApplicationWindow {
         target: view
         function onIntegerScaleChanged() { if (window.settings) window.settings.setValue("view/integerScale", view.integerScale) }
         function onTvShapeChanged() { if (window.settings) window.settings.setValue("view/tvShape", view.tvShape) }
+        function onTvEffectChanged() { if (window.settings) window.settings.setValue("view/tvEffect", view.tvEffect) }
+        function onLcdEffectChanged() { if (window.settings) window.settings.setValue("view/lcdEffect", view.lcdEffect) }
         function onSmoothPixelsChanged() { if (window.settings) window.settings.setValue("view/smooth", view.smoothPixels) }
     }
     Connections {

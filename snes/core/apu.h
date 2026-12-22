@@ -56,6 +56,8 @@ class Apu final : public Spc700::Bus {
 
   Spc700& core() { return core_; }
   std::array<u8, 0x10000>& ram() { return ram_; }
+  u64 cpu_clock() const { return cpu_base_clock_; }  // the CPU's time at the last catch-up
+  static constexpr u64 kMaxLag = 1368 * 313;  // (a state's sanity check: a frame's master clocks)
   u64 clock() const { return clock_; }  // APU crystal clocks since power-on
   Dsp& dsp() { return dsp_; }
   const std::array<u8, 128>& dsp_regs() const { return dsp_.regs(); }
@@ -67,9 +69,9 @@ class Apu final : public Spc700::Bus {
  private:
   struct Timer {
     int stage0 = 0;      // crystal clocks toward the next toggle of stage 1
-    bool stage1 = false;
-    bool line = false;   // stage 1's last level (stage 2 counts falling edges)
-    bool enable = false;
+    u8 stage1 = 0;       // (0 or 1; not bool: a state holds any byte)
+    u8 line = 0;         // stage 1's last level (stage 2 counts falling edges)
+    u8 enable = 0;
     u8 target = 0;       // 0 = 256
     u8 stage2 = 0;
     u8 stage3 = 0;       // the 4-bit counter ($FD-$FF)

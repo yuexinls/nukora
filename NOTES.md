@@ -48,6 +48,8 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 33. Around the Game Boy core | done here: RetroAchievements memory maps for "gb"/"gbc", Game Genie and GameShark codes, box art for dual-mode games filed under Game Boy, the controls page's Game Boy, recordings checked on Pokemon Crystal, core_bench. See "Game Boy: around the core (M33)". User-verified on Windows ("works really well") |
 | 34. Compatibility and v0.6.0 | the user on Windows: Link's Awakening, DX, Oracle of Ages, Pokemon Red and Crystal, "nothing looks wrong". Done here: realistic LCD ghosting, PCM12/34 fixed, square/noise start delays, gb_fuzz_test, save-state checksums, release files. See "Game Boy: compatibility (M34)". **v0.6.0-alpha prepared, to be tagged by the user** |
 | 35. The visual overhaul (v0.7.0) | the user on Windows: "deeply satisfied with the overall design". Reported and fixed here: the achievements window without a game, gamepads lost after a menu entry opened a dialog, the stuttering mouse pointer (confirmed smooth: variable refresh rate), hover colours in the bar, drop-downs and the mods window with a gamepad. The user gave the console pictures. See "The interface (M35)" |
+| 36. The Super Game Boy (gb/core/sgb.*, icd2.*, super_game_boy.*) | done here, not yet tried by the user: Nukora's own version (packets, palettes, attributes, borders, masks, 4 players, both clocks; mooneye's and SameSuite's SGB tests on each model), and the real one: both programs, from the user's dumps, on the SNES core with the Game Boy behind its chip (start, sounds, menu, built-in borders and palettes, SOUND, DATA_SND + JUMP). See "Super Game Boy (M36)" |
+| 37. Screen effects (frontend/qt/screen_effect.*, shaders/) | done here (OpenGL, Qt 6.4 and 6.12.1), not yet seen on Direct3D: a TV and a handheld look, each off, light, standard or strong. See "Screen effects (M37)" |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -1142,6 +1144,67 @@ SNES Game Genie, speed.
 - Qt 6.4 is still the oldest version: AbstractButton.click() came later (use
   clicked()). PySide6 on pip is a way to try the QML on the user's Qt.
 
+## Super Game Boy (M36)
+
+- **What it is:** the Game Boy core as Model::Sgb / Sgb2, with gb/core/sgb.* doing the
+  work of the SNES program in the cartridge (high level), so no file is needed.
+  Off by default (option super_game_boy; super_dual for Color games that support
+  both). Only for cartridges whose header asks for it ($0146 = 3, $014B = $33): the
+  real one ignores the others' packets too, and what it gives them (built-in palettes
+  and borders) is Nintendo's program.
+- **Transfers through the screen** are read at the third finished frame after the
+  command (the hardware takes five), from the shades after BGP; not counted while the LCD is off.
+- **The border** is kept until PCT_TRN completes it, then fades out and in (32 frames
+  each: an estimate). Colour 0 of all palettes is one colour, and the border's backdrop.
+- **MLT_REQ:** the next player is (player + 1) & the request's value, when P15 rises. The
+  useless value 2 needs one more step on the way in (SameSuite command_mlt_req).
+- **The divider at the start** depends on the cartridge: the boot ROM sends the header, and
+  a 1 bit is one M-cycle shorter than a 0. boot_div-S and boot_div2-S each allow exactly one value, and
+  $DCDC - 4 x (ones in the 6 packets) gives both.
+- **Clock:** the first model divides the SNES's by 5 (61.17 frames a second, the sound higher
+  too); the second has a crystal. Shown with the TV pixel shape 8:7; no LCD ghosting.
+- States belong to the machine they were made on (as with colourised games). A
+  recording that does not know an option replays with that option's default.
+
+### The real one (icd2.*, super_game_boy.*)
+- With the player's dumps in the firmware folder (sgb1.rom + sgb_boot.bin; sgb2.rom +
+  sgb2_boot.bin; other usual names too, GbConsole::program_names) the program runs on the SNES core.
+  Option super_program: 0 Nukora's own, 1 the program if its files are there (the program's
+  default), 2 only that. A running game reports what it really uses (0 or 2), so a recording made with
+  the program refuses to replay without it instead of going wrong. super_all: every Game Boy game.
+- **The pieces:** snes/core/cart_device.h is a cartridge's outside hardware ($6000-$7FFF);
+  SuperGameBoy is one, owning the Snes and the Icd2 and driving the GbConsole's GameBoy, which has
+  `attach(&icd)`: its P1 and its finished lines go there, not to sgb.*. The Game Boy is caught up to the CPU's clock
+  before each access and at each line's end: master / 5 (register $6003) on the first model, a
+  20.97152 MHz crystal (2883584/2953125 of the master clock, exactly) on the second.
+- **The boot ROM must run** (it sends the header, which starts the program's work): no file, no
+  real one. Two of the user's four are SameBoy's replacements, not Nintendo's; both kinds work.
+  The program starts the Game Boy twice (12 header packets).
+- **Sound:** the Game Boy's and the SNES's are resampled apart and added. While the Game Boy is held
+  in reset its APU still ticks, to keep the two streams together. Their balance is not measured on hardware.
+- Two SNES pads (12 buttons, sgb_pad); four players would need the SNES's multitap, which the core has not.
+  Reset is the SNES's button.
+- **Found on the way:** SNES brightness 0 is black, not 1/16; damaged SNES states could index outside
+  tables (now checked; snes_fuzz_test).
+- Tests: super_game_boy_test (the chip alone; with the dumps, a game assembled in the test, and pictures of
+  Pokemon Red and Link's Awakening on both), determinism_test, gb_fuzz_test.
+
+## Screen effects (M37)
+- EmulatorView draws the picture either as before (a plain image node) or with ScreenEffectNode, one
+  shader pass at the screen's own resolution. SystemInfo::screen says what the console was seen
+  on: Tv (NES, SNES, Super Game Boy), Lcd, LcdColor. Settings view/tvEffect, view/lcdEffect: 0-3, off by default.
+- **TV:** each line filtered along its length (colour wider than brightness, in console dots, so the SNES's
+  512-wide modes blend), in linear light; a beam (1 - d^2)^e whose e falls with brightness, scaled so that
+  a line gives the same light whatever its width; a mask of red, green and blue stripes that keeps
+  the average; a glow; strong adds the curved glass. Lines and mask fade out when there are too few screen pixels.
+- **Handheld:** the grid is averaged over each screen pixel (even at any size). First Game Boys: the
+  lines show the panel (the palette's lightest shade) and dark pixels cast a shadow; Color: dark lines and RGB stripes.
+- The shaders are kept baked (.qsb, readable from Qt 6.4): tools/bake_shaders.sh after a change. The
+  vertex shader needs the "batchable" variant (-b), or Qt Quick draws nothing.
+- Not with the software renderer. Screenshots are taken without the effect.
+- (Fixed on the way: a rare crash of Qt 6.4's Shape item with the software renderer; ControllerMap's lines are rectangles now.)
+- To look at them in the sandbox: Xvfb and OpenGL (llvmpipe), QQuickWindow::setGraphicsApi(OpenGL), grabWindow().
+
 ## Roadmap to 1.0 (agreed with the user, 2026-12-17)
 - v0.5.0 SNES: the remaining chips SPC7110, CX4, OBC-1, ST010/ST011 (ST018,
   the ARM one, optional); S-RTC, Satellaview, Sufami Turbo and the rest only
@@ -1153,6 +1216,7 @@ SNES Game Genie, speed.
 - v0.7.0 the visual overhaul (the user's sketch, to be described), the Super
   Game Boy (needs the GB core and the SGB boot ROM), and the race mode's
   interface (built with the new UI, not twice).
+  Shaders and screen effects per console (asked for on 2026-12-22: authenticity; done, M37).
 - v0.8.0 Game Boy Advance (BIOS from the user or an open replacement).
 - v0.9.0 polish, website, donation page.
 - v1.0 the N64 (swapped with the GBA: by far the biggest core; its RDP likely

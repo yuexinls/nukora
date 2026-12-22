@@ -14,6 +14,7 @@
 #include "common/archive.h"
 #include "common/types.h"
 #include "snes/core/apu.h"
+#include "snes/core/cart_device.h"
 #include "snes/core/cartridge.h"
 #include "snes/core/cpu.h"
 #include "snes/core/cx4.h"
@@ -74,6 +75,7 @@ class Snes {
     if (gsu_) sync_gsu();
     if (nec_) sync_nec();
     if (sa1_) sync_sa1();
+    if (device_) device_->run_until(cpu_.clock());
     if (cx4_) sync_cx4();
     if (spc7110_ && spc7110_->has_rtc()) spc7110_->advance(cpu_.clock(), region_ == Region::Pal);
   }
@@ -92,6 +94,8 @@ class Snes {
   // The firmware for a DSP cartridge (its program and data ROMs), before load().
   // A chip's firmware, before load(): the DSP-1..4's program and data ROM, or the CX4's data ROM.
   void set_dsp_firmware(std::vector<u8> data) { dsp_firmware_ = std::move(data); }
+  // Hardware from outside this core, before load(); the caller keeps it.
+  void set_device(CartDevice* device) { device_ = device; }
   std::array<u8, 0x20000>& wram() { return wram_; }
   Region region() const { return region_; }
 
@@ -152,6 +156,7 @@ class Snes {
   std::unique_ptr<Obc1> obc1_;
   std::unique_ptr<Cx4> cx4_;
   std::unique_ptr<Spc7110> spc7110_;
+  CartDevice* device_ = nullptr;
   NecMap nec_map_;
   std::vector<u8> dsp_firmware_;
   Ppu ppu_;

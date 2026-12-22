@@ -10,8 +10,8 @@ The name blends three ideas: luck (運, *un*), fortune (福, *fuku*) and the sky
 | Console | Status |
 | --- | --- |
 | **NES / Famicom** | Most of the licensed library (`.nes`) |
-| **SNES / Super Famicom** | Almost the whole library (`.sfc`, `.smc`), including games with extra chips in the cartridge, like Star Fox, Star Ocean, Mega Man X2 and X3 or Tengai Makyou Zero. Some super rare add-ons (the Super Game Boy, Satellaview, Sufami Turbo and two rare chips) aren't supported yet |
-| **Game Boy / Game Boy Color** | Most of the library (`.gb`, `.gbc`), including cartridges with a clock. The link cable, the Game Boy Camera and Printer, and a few rare cartridge types aren't supported yet |
+| **SNES / Super Famicom** | Almost the whole library (`.sfc`, `.smc`), including games with extra chips in the cartridge, like Star Fox, Star Ocean, Mega Man X2 and X3 or Tengai Makyou Zero. Some super rare add-ons (Satellaview, Sufami Turbo and two rare chips) aren't supported yet |
+| **Game Boy / Game Boy Color** | Most of the library (`.gb`, `.gbc`), including cartridges with a clock, and the Super Game Boy with its borders and colors. The link cable, the Game Boy Camera and Printer, and a few rare cartridge types aren't supported yet |
 | Game Boy Advance, Nintendo 64 | Later (see the roadmap below) |
 
 Nukora does not come with any games. Please play the ones you actually own...
@@ -30,6 +30,8 @@ Nukora does not come with any games. Please play the ones you actually own...
   you can record a run from powering on (Emulation > Start a recording) and replay it
   exactly, frame for frame. The timer counts the console's own frames so
   slowdown counts as it normally would on real hardware (View > Show the timer).
+- **Screen effects:** your games can look like you're playing on a CRT TV or a Game Boy,
+  with options to have the effect from light to strong (off by default unless you want them)
 - **Keyboard and gamepad** controls you can remap, fullscreen, integer
   scaling, the original TV pixel shape and other smoothing options.
 
@@ -65,13 +67,15 @@ data folder (see below). If a file is missing, Nukora is going to tell you which
 | `st010.rom` | F1 ROC II: Race of Champions |
 | `st011.rom` | Hayazashi Nidan Morita Shougi |
 
-The Game Boys don't need anything, but there are two files they can use (if you
+The Game Boys don't need anything, but there are a few files they can use (if you
 have them), in the same folder:
 
 | File | What it does |
 | --- | --- |
 | `dmg_boot.bin` | Shows the Game Boy's logo when a game starts |
 | `cgb_boot.bin` | The same for the Game Boy Color, and lets it give colors to original Game Boy games |
+| `sgb1.rom` and `sgb_boot.bin` | The real Super Game Boy: its start-up, sounds, borders and menu |
+| `sgb2.rom` and `sgb2_boot.bin` | The same for the Super Game Boy 2 |
 
 ### Where your files are kept
 
@@ -111,7 +115,7 @@ Every key and button can be changed in **Settings > Controls**.
 | --- | --- |
 | v0.5 | The SNES with its cartridge chips; groundwork for speedrunning and ready-to-run downloads; screenshots at the size shown |
 | **v0.6** (current: v0.6.0) | Game Boy and Game Boy Color |
-| v0.7.0 | A complete visual overhaul of the application; the Super Game Boy and a race mode for speedrunning |
+| v0.7.0 | A complete visual overhaul of the application; the Super Game Boy, shaders and visual effects for each console, and a race mode for speedrunning |
 | v0.8.0 | Game Boy Advance |
 | v0.9.0 | Polish; website and donation page (nothing is gatekept behind a paywall) |
 | **v1.0** | Nintendo 64; more polish and the bugs you report |

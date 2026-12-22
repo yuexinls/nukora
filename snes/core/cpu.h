@@ -24,7 +24,7 @@ class Ppu;
 struct Pad {
   u16 buttons = 0;
   u16 shift = 0;
-  bool latched = false;
+  u8 latched = 0;
   u8 pad = 0;  // (no padding in a save state: see Archive::io)
   void latch(bool on) {
     latched = on;
@@ -102,8 +102,8 @@ class Cpu final : public W65816::Bus {
     u16 a2 = 0xFFFF;         // A2Ax: HDMA table address
     u8 nltr = 0xFF;          // NLTRx: HDMA line counter (bit 7: repeat)
     u8 unused = 0xFF;        // $43xB/$43xF: a read/write byte with no function
-    bool hdma_completed = false;
-    bool hdma_do_transfer = false;
+    u8 hdma_completed = 0;
+    u8 hdma_do_transfer = 0;
   };
 
   int speed(u32 addr) const;

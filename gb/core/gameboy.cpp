@@ -6,6 +6,7 @@
 
 #include "gb/core/gameboy.h"
 
+#include <bit>
 #include <utility>
 
 namespace emu::gb {
@@ -30,10 +31,28 @@ constexpr u8 kIoReadMask[0x80] = {
 };
 // The divider's count when the CGB boot ROM hands over (mooneye boot_div-cgbABCDE).
 constexpr u16 kCgbBootCounter = 0x2674;
+
+// ... and when the Super Game Boy's does. It first sends the header ($0104-
+// $0157) to the SNES in 6 packets of 14 bytes with a checksum each, and a 1 is
+// sent an M-cycle faster than a 0, so the count depends on the cartridge
+// (worked out from mooneye's boot_div-S and boot_div2-S, which each allow one value).
+u16 sgb_boot_counter(const std::vector<u8>& rom) {
+  int ones = 0;
+  for (size_t packet = 0; packet < 6; ++packet) {
+    u8 sum = 0;
+    for (size_t i = 0x104 + packet * 14; i < 0x104 + (packet + 1) * 14; ++i) {
+      const u8 b = i < rom.size() ? rom[i] : u8(0xFF);
+      ones += std::popcount(b);
+      sum = u8(sum + b);
+    }
+    ones += std::popcount(sum);
+  }
+  return u16(0xDCDC - 4 * ones);
+}
 }  // namespace
 
 bool GameBoy::load(const std::vector<u8>& rom, std::string& error) {
-  if (model_ == Model::Dmg && rom.size() > 0x143 && rom[0x143] == 0xC0) {
+  if (model_ != Model::Cgb && rom.size() > 0x143 && rom[0x143] == 0xC0) {
     error = "this game needs a Game Boy Color";
     return false;
   }
@@ -82,10 +101,12 @@ void GameBoy::power_on() {
   ff75_ = 0;
   half_ = false;
   // A boot ROM that fits the model; a CGB one runs in CGB mode until it hands over.
-  boot_mapped_ = !boot_rom_.empty() && (boot_rom_.size() == 0x900) == cgb;
+  boot_mapped_ = !boot_rom_.empty() && (!is_sgb() || icd_) && (boot_rom_.size() == 0x900) == cgb;
   ppu_.set_cgb(cgb, cgb && (boot_mapped_ || cart_.cgb_flag()));
   ppu_.reset(!boot_mapped_);
   apu_.set_cgb(cgb);
+  const std::vector<u8>& image = cart_.rom();
+  sgb_.reset(is_sgb() && image.size() > 0x14B && image[0x146] == 0x03 && image[0x14B] == 0x33);
   apu_.reset();
   if (boot_mapped_) {  // the real thing: everything at zero, from $0000
     if_ = 0;
@@ -145,6 +166,21 @@ void GameBoy::power_on() {
   r.sp = 0xFFFE;
   r.pc = 0x0100;
   timer_.reset(0xABC8);
+  if (is_sgb()) {
+    // The Super Game Boy's own boot ROM: it sends the cartridge's header to the
+    // SNES instead of showing a logo (mooneye boot_regs-sgb/-sgb2, boot_hwio-S).
+    r.a = model_ == Model::Sgb2 ? 0xFF : 0x01;
+    r.f = 0x00;
+    r.c = 0x14;
+    r.e = 0x00;
+    r.h = 0xC0;
+    r.l = 0x60;
+    timer_.reset(sgb_boot_counter(image));
+    p1_ = 0x30;
+    apu_.post_boot();
+    apu_.silence_boot_sound();
+    return;
+  }
   boot_vram();
   p1_ = 0x00;  // (the boot ROM leaves both groups selected: P1 reads $CF)
   apu_.post_boot();
@@ -178,16 +214,19 @@ void GameBoy::boot_vram() {
   }
 }
 
-void GameBoy::set_buttons(u8 pressed) {
+void GameBoy::set_buttons(int player, u8 pressed) {
   const u8 before = joypad_lines();
-  buttons_ = pressed;
+  buttons_[size_t(player & 3)] = pressed;
   update_joypad(before);
 }
 
 u8 GameBoy::joypad_lines() const {
+  if (icd_) return icd_->read_p1(p1_);
+  if (is_sgb() && p1_ == 0x30) return sgb_.id_lines();
+  const u8 held = buttons_[size_t(is_sgb() ? sgb_.player() : 0)];
   u8 lines = 0x0F;
-  if (!(p1_ & 0x10)) lines &= u8(~buttons_ & 0x0F);         // directions
-  if (!(p1_ & 0x20)) lines &= u8(~(buttons_ >> 4) & 0x0F);  // A B Select Start
+  if (!(p1_ & 0x10)) lines &= u8(~held & 0x0F);         // directions
+  if (!(p1_ & 0x20)) lines &= u8(~(held >> 4) & 0x0F);  // A B Select Start
   return lines;
 }
 
@@ -210,6 +249,7 @@ void GameBoy::run_frame() {
     const u64 spent = (cycles_ - begin) >> (double_speed_ ? 1 : 0);
     if ((!ppu_.lcd_on() && spent >= kCyclesPerFrame) || spent >= 2 * kCyclesPerFrame) break;
   }
+  if (is_sgb() && !icd_) sgb_.frame(ppu_.frame(), ppu_.lcd_on());
   rumble_level_ = float(rumble_cycles_) / float(cycles_ - begin);
 }
 
@@ -221,7 +261,10 @@ void GameBoy::run_cycles(u64 m_cycles) {
 void GameBoy::tick() {
   tick_hardware();
   // H-blank DMA: 16 bytes as each visible line's drawing ends.
-  if (ppu_.take_hblank() && hdma_active_) hdma_block();
+  if (ppu_.take_hblank()) {
+    if (hdma_active_) hdma_block();
+    if (icd_) icd_->lcd_line(ppu_.line(), ppu_.line_pixels());
+  }
 }
 
 void GameBoy::tick_hardware() {
@@ -396,6 +439,8 @@ void GameBoy::write_io(u16 addr, u8 value) {
     case 0xFF00: {
       const u8 before = joypad_lines();
       p1_ = u8(value & 0x30);
+      if (icd_) icd_->write_p1(p1_);
+      else if (is_sgb()) sgb_.write(p1_);
       update_joypad(before);
       break;
     }
@@ -493,6 +538,10 @@ void GameBoy::serialize(Archive& ar) {
   timer_.serialize(ar);
   ppu_.serialize(ar);
   apu_.serialize(ar);
+  if (is_sgb()) {
+    for (size_t p = 1; p < 4; ++p) ar.io(buttons_[p]);
+    sgb_.serialize(ar);
+  }
   ar.io(wram_);
   ar.io(hram_);
   ar.io(io_);
@@ -519,7 +568,7 @@ void GameBoy::serialize(Archive& ar) {
   ar.io(ff75_);
   ar.io(rp_);
   ar.io(half_);
-  ar.io(buttons_);
+  ar.io(buttons_[0]);
   ar.io(dma_reg_);
   ar.io(dma_delay_);
   ar.io(dma_next_src_);

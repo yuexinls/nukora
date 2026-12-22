@@ -107,16 +107,41 @@ Dialog {
                 }
                 SettingRow {
                     name: qsTr("TV pixel shape")
-                    note: qsTr("Slightly wide pixels (8:7), like how a TV showed the NES and Super Nintendo.")
+                    note: qsTr("Slightly wide pixels (8:7), like how a TV showed the NES and SNES.")
                     Switch { checked: dialog.view.tvShape; onToggled: dialog.view.tvShape = checked }
                 }
                 SettingRow {
                     name: qsTr("Smooth pixels")
                     Switch { checked: dialog.view.smoothPixels; onToggled: dialog.view.smoothPixels = checked }
                 }
+                Group { text: qsTr("Screen effects") }
+                SettingRow {
+                    enabled: dialog.view.effectsPossible
+                    name: qsTr("TV look")
+                    note: qsTr("For the NES, the SNES and the Super Game Boy: the lines, color stripes and glow of a CRT TV. The 'Strong' option adds a curvy look and blurring effect. It works better at a large size.")
+                    ComboBox {
+                        objectName: "tvEffect"
+                        implicitWidth: 130
+                        model: [qsTr("Off"), qsTr("Light"), qsTr("Standard"), qsTr("Strong")]
+                        currentIndex: dialog.view.tvEffect
+                        onActivated: (i) => dialog.view.tvEffect = i
+                    }
+                }
+                SettingRow {
+                    enabled: dialog.view.effectsPossible
+                    name: qsTr("Handheld screen look")
+                    note: qsTr("For the Game Boy and Game Boy Color: the thin grid between the pixels, the shadow on the screen and the Game Boy Color's red, green and blue lines.")
+                    ComboBox {
+                        objectName: "lcdEffect"
+                        implicitWidth: 130
+                        model: [qsTr("Off"), qsTr("Light"), qsTr("Standard"), qsTr("Strong")]
+                        currentIndex: dialog.view.lcdEffect
+                        onActivated: (i) => dialog.view.lcdEffect = i
+                    }
+                }
                 SettingRow {
                     name: qsTr("Screenshots at the size shown on screen")
-                    note: qsTr("F12 saves the picture as you see it while playing, with the same scaling and smoothing. Off: saves the picture at the console's original resolution.")
+                    note: qsTr("F12 saves the picture as you see it while playing but without any screen effects, with the same scaling and smoothing. Off: saves the picture at the console's original resolution.")
                     Switch {
                         objectName: "screenshotsAsShown"
                         checked: dialog.backend.screenshotsAsShown
@@ -145,7 +170,7 @@ Dialog {
                 }
                 SettingRow {
                     name: qsTr("LCD ghosting")
-                    note: qsTr("Blends each frame with the one that was before, as the Game Boy's slow screen did. Some games flicker sprites on purpose to make them appear transparent: this shows them as it was intended. Realistic blends odd and even lines one after the other: flashes show fine horizontal lines.")
+                    note: qsTr("Blends every frame with the previous frame, just like the old Game Boy screen does. Some games actually purposefully flicker sprites to make them appear transparent: this is how they are meant to look. Realistic blends odd and even lines one after the other: flashes show very thin horizontal lines.")
                     ComboBox {
                         objectName: "gbGhosting"
                         implicitWidth: 130
@@ -165,8 +190,43 @@ Dialog {
                 }
                 SettingRow {
                     name: qsTr("Keep the sound hardware's clicks")
-                    note: qsTr("The real console's sound circuit shifts with each channel's volume, so notes start with a subtle click or little thump. Off: the same music without them.")
+                    note: qsTr("The real console's sound circuit changes according to the volume of each channel, so it produces a subtle click or pop sound at the beginning of each note. Off: the same music without them.")
                     Switch { objectName: "gbHardwareClicks"; checked: dialog.backend.gbHardwareClicks; onToggled: dialog.backend.gbHardwareClicks = checked }
+                }
+                Group { text: "Super Game Boy" }
+                SettingRow {
+                    name: qsTr("Play games made for it on a Super Game Boy")
+                    note: qsTr("Their border and their colors, same as on the SNES. The first Super Game Boy had the games run 2.4% faster than normal; the second SGB model fixed that. Applies from the next game you start.")
+                    ComboBox {
+                        objectName: "gbSuper"
+                        implicitWidth: 180
+                        model: [qsTr("Off"), qsTr("Super Game Boy"), qsTr("Super Game Boy 2")]
+                        currentIndex: dialog.backend.gbSuper
+                        onActivated: (i) => dialog.backend.gbSuper = i
+                    }
+                }
+                SettingRow {
+                    id: superProgram
+                    readonly property int model: Math.max(1, dialog.backend.gbSuper)
+                    readonly property bool found: dialog.visible && dialog.backend.gbSuperFound(model)
+                    enabled: dialog.backend.gbSuper > 0 && found
+                    name: qsTr("Run the cartridge's own program")
+                    note: found ? qsTr("The real thing on Nukora's SNES: its intro, sounds, borders, and its menu (L and R together). Off: Nukora's own version, which starts immediately and lets up to four players play.")
+                                : model === 2 ? qsTr("Needs sgb2.rom and sgb2_boot.bin in the firmware folder. Without them, Nukora's own version shows the games' borders and colors.")
+                                              : qsTr("Needs sgb1.rom and sgb_boot.bin in the firmware folder. Without them, Nukora's own version shows the games' borders and colors.")
+                    Switch { objectName: "gbSuperProgram"; checked: superProgram.found && dialog.backend.gbSuperProgram; onToggled: dialog.backend.gbSuperProgram = checked }
+                }
+                SettingRow {
+                    enabled: superProgram.enabled && dialog.backend.gbSuperProgram
+                    name: qsTr("Play every Game Boy game on it")
+                    note: qsTr("Also the ones not made for that purpose: they will use the program's own colors and borders, like when you put any Game Boy cartridge into an actual one.")
+                    Switch { objectName: "gbSuperAll"; checked: dialog.backend.gbSuperAll; onToggled: dialog.backend.gbSuperAll = checked }
+                }
+                SettingRow {
+                    enabled: dialog.backend.gbSuper > 0
+                    name: qsTr("Also for Game Boy Color games that support both")
+                    note: qsTr("Off: those play on the Game Boy Color, like usual.")
+                    Switch { objectName: "gbSuperDual"; checked: dialog.backend.gbSuperDual; onToggled: dialog.backend.gbSuperDual = checked }
                 }
                 Group { text: "Game Boy Color" }
                 SettingRow {
@@ -178,7 +238,7 @@ Dialog {
                     readonly property bool found: dialog.visible && dialog.backend.gbBootRomFound("cgb_boot.bin")
                     enabled: found
                     name: qsTr("Colorize Game Boy games")
-                    note: found ? qsTr("Plays the original Game Boy games as a Game Boy Color would: its start-up program picks the colors. Applies from the next game you start.")
+                    note: found ? qsTr("Plays the original Game Boy games as if they were on a Game Boy Color; its start-up program selects the colors itself. Applies from the next game you start.")
                                 : qsTr("Needs cgb_boot.bin in the firmware folder.")
                     Switch { objectName: "gbColorize"; checked: parent.parent.found && dialog.backend.gbColorize; onToggled: dialog.backend.gbColorize = checked }
                 }

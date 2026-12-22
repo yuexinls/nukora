@@ -500,6 +500,22 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);  // Ctrl+, opens the settings
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
   CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
+  {  // the screen effects: remembered; the shaders are in the program; the software renderer does without
+    auto* game_view = window->findChild<EmulatorView*>();
+    auto* tv = window->findChild<QObject*>("tvEffect");
+    auto* lcd = window->findChild<QObject*>("lcdEffect");
+    CHECK(game_view && tv && lcd && tv->property("count").toInt() == 4 && tv->property("currentIndex").toInt() == 0);
+    if (game_view) {
+      game_view->setTvEffect(2);
+      game_view->setLcdEffect(9);  // (3 at most)
+      QTest::qWait(100);
+      CHECK(tv->property("currentIndex").toInt() == 2 && settings.intValue("view/tvEffect", 0) == 2 && settings.intValue("view/lcdEffect", 0) == 3);
+      game_view->setTvEffect(0);
+      game_view->setLcdEffect(0);
+    }
+    for (const char* name : {"screen.vert.qsb", "tv.frag.qsb", "lcd.frag.qsb"})
+      CHECK(QFile::exists(QStringLiteral(":/qt/qml/Nukora/shaders/") + QLatin1String(name)));
+  }
   {  // the video page: Game Boy ghosting is a choice of three, remembered
     if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 1);
     auto* ghosting = window->findChild<QObject*>("gbGhosting");
@@ -509,6 +525,20 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     QTest::qWait(300);
     window->grabWindow().save("/tmp/settings_video.png");
     backend.setGbGhosting(0);
+    auto* super = window->findChild<QObject*>("gbSuper");
+    auto* dual = window->findChild<QQuickItem*>("gbSuperDual");
+    CHECK(super && super->property("count").toInt() == 3 && dual && !dual->isEnabled());
+    backend.setGbSuper(1);
+    CHECK(super && super->property("currentIndex").toInt() == 1 && settings.intValue("gb/super", 0) == 1 && dual->isEnabled());
+    auto* program = window->findChild<QQuickItem*>("gbSuperProgram");
+    auto* every = window->findChild<QQuickItem*>("gbSuperAll");
+    CHECK(program && !program->isEnabled() && every && !every->isEnabled());  // (no files in the test's firmware folder)
+    backend.setGbSuperProgram(true);
+    backend.setGbSuperAll(true);
+    CHECK(settings.boolValue("gb/superProgram", false) && settings.boolValue("gb/superAll", false));
+    backend.setGbSuperProgram(false);
+    backend.setGbSuperAll(false);
+    backend.setGbSuper(0);
   }
   {  // the controls page draws the controller (an SVG image, loaded) and its boxes; SNES too
     if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 3);

@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
   const QCommandLineOption data_dir_opt("data-dir",
                                         "Where Nukora keeps saves, states, screenshots, the library and settings "
                                         "(default: %APPDATA%\\Nukora on Windows, ~/.local/share/Nukora on Linux; "
-                                        "a \"data\" folder next to the program if a portable.txt file is there).",
+                                        "a \"data\" folder beside the program if a portable.txt file is there).",
                                         "DIR");
   parser.addOptions({fullscreen, stretch, mute, no_pace, set, data_dir_opt});
   parser.addPositionalArgument("game", "The game to start (optional).");
@@ -113,6 +113,10 @@ int main(int argc, char** argv) {
   if (settings.boolValue("gb/bootRom", false)) backend.setGbBootRom(true);
   if (!settings.boolValue("gb/colorCorrection", true)) backend.setGbColorCorrection(false);
   if (settings.boolValue("gb/colorize", false)) backend.setGbColorize(true);
+  backend.setGbSuper(settings.intValue("gb/super", 0));
+  if (settings.boolValue("gb/superDual", false)) backend.setGbSuperDual(true);
+  if (settings.boolValue("gb/superProgram", true)) backend.setGbSuperProgram(true);  // (when its files are there)
+  if (settings.boolValue("gb/superAll", false)) backend.setGbSuperAll(true);
   if (settings.boolValue("gb/hardwareClicks", false)) backend.setGbHardwareClicks(true);
   backend.setScreenshotsAsShown(settings.boolValue("video/screenshotsAsShown", true));
   const QString bindings = settings.value("input/bindings").toString();

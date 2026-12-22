@@ -295,6 +295,10 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
   apply_core_options(*target);
   if (start) {
     target->set_clock_time(start->clock);
+    if (start->replay && registry_) {  // (an option the recording does not know, made before it existed: as a new console has it)
+      if (const auto plain = registry_->detect(data.data(), data.size(), file_name, err)->create())
+        for (const OptionDesc& o : plain->options()) target->set_option(o.id, o.value);
+    }
     if (start->replay)
       for (const auto& [id, v] : start->movie.core_options) target->set_option(id, v);
   } else {

@@ -529,7 +529,10 @@ void Cpu::hdma_run() {
 
 void Cpu::serialize(Archive& ar) {
   core_.serialize(ar);
+  const Region region = region_;
   ar.io(region_);
+  ar.require(region_ == region);
+  region_ = region;
   ar.io(clock_);
   ar.io(h_);
   ar.io(v_);
@@ -566,6 +569,9 @@ void Cpu::serialize(Archive& ar) {
   ar.io(joy_busy_until_);
   ar.io(pads_);
   ar.io(refresh_stall_);
+  // (counters that index, loop or time events: only what the machine could hold)
+  ar.require(h_ >= 0 && h_ < 1368 && v_ >= 0 && v_ < 313 && joy_counter_ >= 0 && joy_counter_ <= 33 && mul_steps_ >= 0 &&
+             mul_steps_ <= 8 && div_steps_ >= 0 && div_steps_ <= 16 && refresh_stall_ >= 0 && refresh_stall_ < 1368);
 }
 
 }  // namespace emu::snes

@@ -99,6 +99,9 @@ class Ppu {
   // on, which the LCD does not show) it is blank (white).
   const u16* frame() const { return frame_.data(); }
   u64 frames() const { return frame_count_; }  // finished frames (V-blank starts, or LCD-off frames)
+  // The line being worked on, and its pixels so far (what goes to the LCD).
+  int line() const { return ly_; }
+  const u16* line_pixels() const { return &back_[size_t(ly_ < 144 ? ly_ : 0) * 160]; }
   bool lcd_on() const { return lcdc_ & 0x80; }
   // (debugging, tests) the last drawing period's length in dots, from mode 3's
   // start to the last pixel.

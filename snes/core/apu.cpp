@@ -272,8 +272,11 @@ void Apu::serialize(Archive& ar) {
   ar.io(dsp_clocks_);
   ar.io(clock_);
   ar.io(ticks_);
+  const u64 per_apu = ticks_per_apu_, per_master = ticks_per_master_;  // (the region's: a state cannot change them)
   ar.io(ticks_per_apu_);
   ar.io(ticks_per_master_);
+  ar.require(ticks_per_apu_ == per_apu && ticks_per_master_ == per_master);
+  ticks_per_apu_ = per_apu, ticks_per_master_ = per_master;  // (also after a refused one)
   ar.io(cpu_base_clock_);
   ar.io(cpu_base_ticks_);
   ar.io(test_);
@@ -286,6 +289,8 @@ void Apu::serialize(Archive& ar) {
     for (auto& q : *queues) {
       u32 n = u32(q.size());
       ar.io(n);
+      ar.require(n <= ar.remaining());
+      if (!ar.ok()) return;
       if (ar.loading()) q.resize(n);
       for (Timed& t : q) {
         ar.io(t.ticks);
@@ -293,6 +298,11 @@ void Apu::serialize(Archive& ar) {
       }
     }
   }
+  ar.require(dsp_clocks_ >= 0 && dsp_clocks_ < 1024);
+  for (const Timer& t : timers_) ar.require(t.stage0 >= 0 && t.stage0 < 1024);
+  // (Both CPUs within a frame of each other: else catching up would take for ever.)
+  const u64 gap = ticks_ > cpu_base_ticks_ ? ticks_ - cpu_base_ticks_ : cpu_base_ticks_ - ticks_;
+  ar.require(gap / per_master < kMaxLag);
 }
 
 }  // namespace emu::snes

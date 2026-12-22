@@ -407,6 +407,9 @@ int main(int, char**) {
     s.show(7);
     s.frame();
     CHECK_EQ(s.px(0, 0), rgb(bgr(20, 0, 0), 7));
+    s.show(0);  // (black, not 1/16)
+    s.frame();
+    CHECK_EQ(s.px(0, 0), 0u);
     s.w(0x00, 0x8F);  // forced blank: black
     s.frame();
     CHECK_EQ(s.px(0, 0), 0u);

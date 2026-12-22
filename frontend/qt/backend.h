@@ -63,6 +63,7 @@ class Backend : public QObject {
   Q_PROPERTY(QString runTime READ runTime NOTIFY runTimeChanged)
   Q_PROPERTY(bool audioAvailable READ audioAvailable NOTIFY gameChanged)
   Q_PROPERTY(QString gameHash READ gameHash NOTIFY gameChanged)
+  Q_PROPERTY(bool handheld READ handheld NOTIFY gameChanged)  // the running console has a screen of its own (no TV)
   Q_PROPERTY(double pixelAspect READ pixelAspect NOTIFY gameChanged)
   Q_PROPERTY(QString gamePath READ gamePath NOTIFY gameChanged)
   Q_PROPERTY(int activeCheats READ activeCheats NOTIFY cheatsApplied)
@@ -80,6 +81,15 @@ class Backend : public QObject {
   Q_PROPERTY(bool gbBootRom READ gbBootRom WRITE setGbBootRom NOTIFY gbBootRomChanged)
   Q_PROPERTY(bool gbColorCorrection READ gbColorCorrection WRITE setGbColorCorrection NOTIFY gbColorCorrectionChanged)
   Q_PROPERTY(bool gbColorize READ gbColorize WRITE setGbColorize NOTIFY gbColorizeChanged)
+  // Super Game Boy, for games made for it (0 off, 1 the first, 2 the second),
+  // and whether Color games that support both use it too. Next game.
+  Q_PROPERTY(int gbSuper READ gbSuper WRITE setGbSuper NOTIFY gbSuperChanged)
+  Q_PROPERTY(bool gbSuperDual READ gbSuperDual WRITE setGbSuperDual NOTIFY gbSuperDualChanged)
+  // The cartridge's own program (the player's sgb1.rom / sgb2.rom and boot ROM,
+  // when gbSuperFound(model)) instead of Nukora's version; and then every
+  // Game Boy game in it, not only those made for it. Next game.
+  Q_PROPERTY(bool gbSuperProgram READ gbSuperProgram WRITE setGbSuperProgram NOTIFY gbSuperProgramChanged)
+  Q_PROPERTY(bool gbSuperAll READ gbSuperAll WRITE setGbSuperAll NOTIFY gbSuperAllChanged)
   // Game Boy sound: clean (default) or with the hardware's clicks.
   Q_PROPERTY(bool gbHardwareClicks READ gbHardwareClicks WRITE setGbHardwareClicks NOTIFY gbHardwareClicksChanged)
   // F12 saves the picture at the size the screen shows it (scaling, TV shape
@@ -138,6 +148,9 @@ class Backend : public QObject {
   QString gameHash() const { return game_hash_; }
   QString gamePath() const { return QString::fromStdString(session_.game_path()); }
   int activeCheats() const { return active_cheats_; }
+  emu::Screen screen() const;  // what the running console was played on
+  bool handheld() const { return screen() != emu::Screen::Tv; }
+  QColor panelColor() const;   // the first Game Boys' LCD without a picture
   double pixelAspect() const;  // the running console's TV pixel shape; 1 without a game
   int volume() const { return session_.volume(); }
   void setVolume(int percent);
@@ -154,6 +167,15 @@ class Backend : public QObject {
   void setGbColorCorrection(bool on);
   bool gbColorize() const { return session_.core_option("colorize", 0) == 1; }
   void setGbColorize(bool on);
+  int gbSuper() const { return session_.core_option("super_game_boy", 0); }
+  void setGbSuper(int choice);
+  bool gbSuperDual() const { return session_.core_option("super_dual", 0) == 1; }
+  bool gbSuperProgram() const { return session_.core_option("super_program", 0) != 0; }
+  void setGbSuperProgram(bool on);
+  bool gbSuperAll() const { return session_.core_option("super_all", 0) == 1; }
+  void setGbSuperAll(bool on);
+  Q_INVOKABLE bool gbSuperFound(int model) const;
+  void setGbSuperDual(bool on);
   bool gbHardwareClicks() const { return session_.core_option("sound", 0) == 1; }
   void setGbHardwareClicks(bool on);
   bool screenshotsAsShown() const { return screenshots_as_shown_; }
@@ -244,6 +266,10 @@ class Backend : public QObject {
   void gbBootRomChanged();
   void gbColorCorrectionChanged();
   void gbColorizeChanged();
+  void gbSuperChanged();
+  void gbSuperDualChanged();
+  void gbSuperProgramChanged();
+  void gbSuperAllChanged();
   void gbHardwareClicksChanged();
   void screenshotsAsShownChanged();
   void fastForwardChanged();

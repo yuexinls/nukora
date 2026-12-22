@@ -314,6 +314,7 @@ void Ppu::serialize(Archive& ar) {
   ar.io(cg_beam_);
   ar.io(display_on_line_);
   ar.io(display_on_h_);
+  ar.require(oam_addr_ < 0x400 && mosaic_y_ >= 0 && mosaic_y_ < 313 && mosaic_count_ >= -313 && mosaic_count_ <= 16);
   if (ar.loading()) line_ = -1;  // (the line in progress is drawn again from its start)
 }
 

@@ -13,7 +13,6 @@
 // and "Gameboy.svg" by vorre (CC0), all from Wikimedia Commons.
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Shapes
 import Nukora
 import NukoraStyle
 
@@ -154,20 +153,28 @@ Control {
             }
 
             // The leader: from the box straight across, then along to the button.
-            Shape {
-                ShapePath {
-                    strokeColor: b.capturing ? map.accent : map.shade(0.45)
-                    strokeWidth: 1.5
-                    fillColor: "transparent"
-                    PathPolyline {
-                        path: map.beside
-                              ? [Qt.point(b.bx + (b.modelData.side === "left" ? 1 : -1) * map.boxW / 2, b.by),
-                                 Qt.point(b.ax, b.by), Qt.point(b.ax, b.ay)]
-                              : b.modelData.side === "left"
-                              ? [Qt.point(map.boxW + 4, b.ay), Qt.point(b.ax, b.ay)]
-                              : [Qt.point(b.bx, b.modelData.side === "top" ? map.boxH : b.by - map.boxH / 2),
-                                 Qt.point(b.bx, b.ay), Qt.point(b.ax, b.ay)]
-                    }
+            // (Plain rectangles: Qt 6.4's Shape could crash with the software renderer.)
+            Repeater {
+                id: leader
+                readonly property var path: map.beside
+                    ? [Qt.point(b.bx + (b.modelData.side === "left" ? 1 : -1) * map.boxW / 2, b.by),
+                       Qt.point(b.ax, b.by), Qt.point(b.ax, b.ay)]
+                    : b.modelData.side === "left"
+                    ? [Qt.point(map.boxW + 4, b.ay), Qt.point(b.ax, b.ay), Qt.point(b.ax, b.ay)]
+                    : [Qt.point(b.bx, b.modelData.side === "top" ? map.boxH : b.by - map.boxH / 2),
+                       Qt.point(b.bx, b.ay), Qt.point(b.ax, b.ay)]
+                model: 2
+                Rectangle {
+                    required property int index
+                    readonly property point from: leader.path[index]
+                    readonly property point to: leader.path[index + 1]
+                    x: Math.min(from.x, to.x) - 0.75
+                    y: Math.min(from.y, to.y) - 0.75
+                    width: Math.abs(to.x - from.x) + 1.5
+                    height: Math.abs(to.y - from.y) + 1.5
+                    visible: from.x !== to.x || from.y !== to.y
+                    antialiasing: true
+                    color: b.capturing ? map.accent : map.shade(0.45)
                 }
             }
 

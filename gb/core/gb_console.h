@@ -13,6 +13,7 @@
 #include "common/console.h"
 #include "common/stereo_resampler.h"
 #include "gb/core/gameboy.h"
+#include "gb/core/super_game_boy.h"
 
 namespace emu::gb {
 
@@ -30,7 +31,15 @@ namespace emu::gb {
 // (dmg_boot.bin / cgb_boot.bin from the firmware folder), colour correction
 // (the Color's 15-bit colours as its screen showed them, or raw), and
 // colourising original games as a Game Boy Color does (runs cgb_boot.bin,
-// which picks a palette by the game's title; without the file, off).
+// which picks a palette by the game's title; without the file, off), and the
+// Super Game Boy (gb/core/sgb.h): games made for it run inside one, 256 x 224
+// with their border and colours, for up to four players. The first Super Game
+// Boy takes its clock from the SNES and runs 2.4% fast; the second has its own
+// crystal. Color games that support both play on the Color unless asked.
+// With the player's dumps in the firmware folder (the program: sgb1.rom /
+// sgb2.rom; the boot ROM: sgb_boot.bin / sgb2_boot.bin) it is a real one, the
+// program running on Nukora's SNES (gb/core/super_game_boy.h): SNES pads for
+// two players, its menu, sounds and borders, and if wanted every Game Boy game.
 class GbConsole final : public Console {
  public:
   static constexpr int kOutputHz = 48000;
@@ -42,11 +51,14 @@ class GbConsole final : public Console {
   bool loaded() const override { return loaded_; }
   void reset() override;
   void run_frame() override;
-  double frame_rate() const override { return 4194304.0 / 70224.0; }
+  double frame_rate() const override;
   VideoFrame video() const override;
   int audio_sample_rate() const override { return kOutputHz; }
-  size_t drain_audio(s16* dst, size_t max_frames) override { return resampler_.read(dst, max_frames); }
-  void set_audio_rate_scale(double scale) override { resampler_.set_rate_scale(scale); }
+  size_t drain_audio(s16* dst, size_t max_frames) override;
+  void set_audio_rate_scale(double scale) override {
+    resampler_.set_rate_scale(scale);
+    snes_resampler_.set_rate_scale(scale);
+  }
   std::vector<PortDesc> ports() const override;
   void set_input(int port, const InputState& state) override;
   void save_state(std::vector<u8>& out) override;
@@ -74,12 +86,24 @@ class GbConsole final : public Console {
   void clear_clock_time() override { fixed_clock_ = false; }
 
   GameBoy& gameboy() { return *gb_; }
+  // The real Super Game Boy this game is in, or null.
+  SuperGameBoy* super_game_boy() { return full_.get(); }
+  // A palette's lightest shade (0x00RRGGBB): the LCD's panel.
+  static u32 lightest(int palette);
+  // Whether a folder has what the real one needs (its program and boot ROM).
+  static bool super_files_found(const std::string& firmware_dir, int model);
+  // The file names a Super Game Boy's program (1 or 2) and boot ROM may have.
+  static const std::vector<std::string>& program_names(int model);
+  static const std::vector<std::string>& super_boot_names(int model);
 
  private:
   bool restore(const std::vector<u8>& in);
+  // (for states: the model, and whether in a real Super Game Boy)
+  u8 machine_id() const { return u8(u8(gb_->model()) | (full_ ? 0x10 : 0)); }
   void render();
 
   std::unique_ptr<GameBoy> gb_;
+  std::unique_ptr<SuperGameBoy> full_;  // (after gb_: it uses it)
   bool loaded_ = false;
   u32 rom_hash_ = 0;
   int palette_ = 0;     // 0 green, 1 grey, 2 Pocket
@@ -89,13 +113,24 @@ class GbConsole final : public Console {
   int colorize_ = 0;    // DMG games on CGB hardware with cgb_boot.bin's palettes
   int sound_ = 0;       // 0 clean, 1 as the hardware's DACs (clicks)
   bool color_ = false;  // the "gbc" system
-  std::vector<u8> read_firmware(const char* name) const;
+  int super_ = 0;       // Super Game Boy: 0 off, 1 the first, 2 the second
+  int super_dual_ = 0;  // also for Color games that support both
+  int super_program_ = 0;  // 0 Nukora's own version, 1 the player's dump when it is there, 2 only that
+  int super_all_ = 0;      // (with the program) also games not made for it
+  bool super_now_ = false;  // this game is in one
+  // The Game Boy's clock: the first Super Game Boy divides the SNES's by 5.
+  double clock_hz() const { return super_now_ && gb_->model() == GameBoy::Model::Sgb ? 945.0e6 / 44 / 5 : 4194304.0; }
+  std::vector<u32> super_picture_;
+  std::vector<u8> read_firmware(const std::string& name) const;
+  std::vector<u8> read_super_program(int model) const;
+  std::vector<u8> read_super_boot(int model) const;
   std::string firmware_dir_;
   s64 clock_time_ = 0;
   bool fixed_clock_ = false;
   std::array<u32, 160 * 144> picture_{};
   std::array<u32, 160 * 144> previous_{};  // the last frame's colours as drawn (not blended), for ghosting
   StereoResampler resampler_;
+  StereoResampler snes_resampler_;  // (the SNES's own sound, in a real Super Game Boy)
   // $FF00-$FF7F and $FFFF as the CPU would read them, taken after each frame
   // (the registers live all over the core): achievements look at some.
   std::array<u8, 0x81> io_view_{};

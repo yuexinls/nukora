@@ -8,7 +8,7 @@
 # top-level CMakeLists.txt with -DNUKORA_BUILD_QT=ON; needs Qt 6.4 or newer and SDL2
 # (sound and gamepads), which the top level has already found as nukora_sdl_io.
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg)  # (+ the QtQuick.Shapes QML module, part of Qt Quick)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Quick QuickControls2 Sql Network Svg)
 # (Svg: the controller drawings on the Controls page are SVG images; linking it also
 # makes windeployqt bring the SVG image plugin.)
 qt_standard_project_setup()
@@ -73,12 +73,13 @@ qt_add_qml_module(nukora_qt_ui
             art/consoles/nes.png art/consoles/snes.png art/consoles/gb.png
             art/consoles/gbc.png art/consoles/gba.png art/consoles/n64.png
             art/consoles/nes-small.png art/consoles/snes-small.png art/consoles/gb-small.png
+            shaders/screen.vert.qsb shaders/tv.frag.qsb shaders/lcd.frag.qsb  # (from tools/bake_shaders.sh)
             art/consoles/gbc-small.png art/consoles/gba-small.png art/consoles/n64-small.png
   QML_FILES Main.qml TopBar.qml HomePage.qml LibraryPage.qml GameDetails.qml GameCover.qml GameMouse.qml GameMenu.qml
             Consoles.qml ConsoleArt.qml HintBar.qml PadGlyph.qml ScreenshotsPage.qml ScreenshotViewer.qml
             SettingsDialog.qml SettingRow.qml OptionList.qml ControllerMap.qml AchievementCard.qml CreditsDialog.qml CheatsDialog.qml
             ModsDialog.qml AchievementsDialog.qml
-  SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
+  SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp screen_effect.h screen_effect.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
           metadata.h metadata.cpp achievements.h achievements.cpp
           screenshots.h screenshots.cpp network.h network.cpp log_file.h log_file.cpp

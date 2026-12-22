@@ -15,6 +15,8 @@
 #include "gb/core/apu.h"
 #include "gb/core/cartridge.h"
 #include "gb/core/ppu.h"
+#include "gb/core/icd2.h"
+#include "gb/core/sgb.h"
 #include "gb/core/sm83.h"
 #include "gb/core/timer.h"
 
@@ -41,12 +43,18 @@ class GameBoy final : public Sm83::Bus {
  public:
   static constexpr int kCyclesPerFrame = 70224 / 4;  // M-cycles: 154 lines x 456 dots
 
-  enum class Model : u8 { Dmg, Cgb };
+  // (Sgb, Sgb2: the Game Boy inside a Super Game Boy, talking to sgb().)
+  enum class Model : u8 { Dmg, Cgb, Sgb, Sgb2 };
 
   GameBoy() : cpu_(*this) {}
 
   void set_model(Model m) { model_ = m; }  // (before load / power_on)
   Model model() const { return model_; }
+  bool is_sgb() const { return model_ == Model::Sgb || model_ == Model::Sgb2; }
+  Sgb& sgb() { return sgb_; }
+  // Joined to a Super Game Boy's real chip (gb/core/super_game_boy.h) instead of
+  // sgb(): the joypad port and the picture are its, and the boot ROM runs.
+  void attach(Icd2* icd) { icd_ = icd; }
   bool cgb_mode() const { return ppu_.cgb_mode(); }
   bool double_speed() const { return double_speed_; }
 
@@ -65,7 +73,9 @@ class GameBoy final : public Sm83::Bus {
   // the timer's counter, the I/O registers).
   void power_on();
 
-  void set_buttons(u8 pressed);  // Button bits; a press can raise the joypad interrupt and end STOP
+  void set_buttons(u8 pressed) { set_buttons(0, pressed); }
+  void set_buttons(int player, u8 pressed);  // (players 1-3: the Super Game Boy's)
+  // Button bits; a press can raise the joypad interrupt and end STOP
   // How much of the last frame the rumble motor was on (0-1; MBC5 rumble carts).
   float rumble() const { return rumble_level_; }
 
@@ -128,6 +138,8 @@ class GameBoy final : public Sm83::Bus {
   Timer timer_;
   Ppu ppu_;
   Apu apu_;
+  Sgb sgb_;
+  Icd2* icd_ = nullptr;
   std::vector<Console::ReadPatch> patches_;
   std::array<u8, 0x8000> wram_{};  // (the DMG uses banks 0 and 1)
   std::array<u8, 0x7F> hram_{};
@@ -136,7 +148,7 @@ class GameBoy final : public Sm83::Bus {
   std::vector<u8> boot_rom_;
   bool boot_mapped_ = false;
   u8 p1_ = 0x30;  // joypad select bits
-  u8 buttons_ = 0;
+  std::array<u8, 4> buttons_{};  // per player
   // OAM DMA: a write to $FF46 starts it two M-cycles later (or restarts it:
   // the old transfer keeps going until then); then one byte per M-cycle for
   // 160 cycles, while OAM is unavailable to the CPU.

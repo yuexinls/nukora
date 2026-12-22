@@ -182,7 +182,7 @@ void test_picture_and_sound() {
   got = c.drain_audio(buf.data(), buf.size() / 2);
   CHECK(got > 48000 - 900 && got < 48000 + 900);  // ~ one second
   CHECK(!c.set_option("palette", 7));
-  CHECK_EQ(c.options().size(), 6u);
+  CHECK_EQ(c.options().size(), 10u);
 }
 
 // Channel 1 playing an A: frequency value 1750, 131072 / (2048 - 1750) = 439.8 Hz,
@@ -262,6 +262,49 @@ void test_controls_and_states() {
   rom2[0x7FFF] = 1;
   CHECK(other.load(rom2.data(), rom2.size(), error));
   CHECK(!other.load_state(state));
+}
+
+// A game made for the Super Game Boy: in one only when asked, with its picture,
+// speed and four players; its states are that machine's.
+void test_super() {
+  std::vector<u8> rom = black_rom();
+  std::string error;
+  GbConsole plain;
+  CHECK(plain.set_option("super_game_boy", 1));
+  CHECK(plain.load(rom.data(), rom.size(), error) && plain.video().width == 160);  // (the header does not ask for one)
+  rom[0x146] = 0x03;
+  rom[0x14B] = 0x33;
+  CHECK(plain.load(rom.data(), rom.size(), error) && plain.video().width == 256 && plain.video().height == 224);
+  CHECK(plain.ports().size() == 4 && plain.system().id == "gb" && plain.system().pixel_aspect > 1.1);
+  CHECK(plain.frame_rate() > 61.1 && plain.frame_rate() < 61.2);
+  std::vector<s16> buf(8192);
+  size_t second = 0;
+  for (int i = 0; i < 66; ++i) {
+    plain.run_frame();
+    if (i <= 5) second = 0;  // (the game switches the screen off and on: odd first frames)
+    second += plain.drain_audio(buf.data(), buf.size() / 2);
+  }
+  CHECK(second > 47600 && second < 48300);  // (its faster clock is heard, not lengthened)
+  CHECK(plain.video().pixels[112 * 256 + 128] != 0);
+  std::vector<u8> state;
+  plain.save_state(state);
+  CHECK(plain.load_state(state));
+  GbConsole two;
+  two.set_option("super_game_boy", 2);
+  CHECK(two.load(rom.data(), rom.size(), error) && two.frame_rate() < 59.8 && !two.load_state(state));
+  two.set_option("super_game_boy", 0);
+  CHECK(two.load(rom.data(), rom.size(), error) && two.video().width == 160 && two.ports().size() == 1);
+  // Color games that support both: on the Color unless asked; Color-only ones always.
+  std::vector<u8> both = black_rom(0x00, 0x00, 0x80);
+  both[0x146] = 0x03;
+  both[0x14B] = 0x33;
+  GbConsole color(true);
+  color.set_option("super_game_boy", 2);
+  CHECK(color.load(both.data(), both.size(), error) && color.video().width == 160);
+  color.set_option("super_dual", 1);
+  CHECK(color.load(both.data(), both.size(), error) && color.video().width == 256);
+  both[0x143] = 0xC0;
+  CHECK(color.load(both.data(), both.size(), error) && color.video().width == 160);
 }
 
 void test_battery() {
@@ -372,6 +415,7 @@ int main() {
   test_tone();
   test_color();
   test_controls_and_states();
+  test_super();
   test_battery();
   test_refusals();
   test_memory_and_patches();

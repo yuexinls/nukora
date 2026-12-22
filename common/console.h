@@ -19,6 +19,9 @@
 namespace emu {
 
 // ---- what the core is ------------------------------------------------------
+// What the console was looked at on (frontends may draw the picture like it).
+enum class Screen : u8 { Tv, Lcd, LcdColor };
+
 struct SystemInfo {
   std::string id;                       // stable, lowercase: "nes"; used in file names and save states
   std::string name;                     // for people: "Nintendo Entertainment System"
@@ -26,6 +29,7 @@ struct SystemInfo {
   // The shape of one pixel of the display size on the TVs of the time
   // (width / height): NES 8:7. Frontends may offer it as "TV shape"; 1 = square.
   double pixel_aspect = 1.0;
+  Screen screen = Screen::Tv;
 };
 
 // ---- video -----------------------------------------------------------------

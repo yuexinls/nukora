@@ -39,7 +39,7 @@ void run(gb::GbConsole& c, Random& r, int frames) {
   std::vector<s16> sound(4096);
   for (int f = 0; f < frames; ++f) {
     InputState in;
-    for (int k = 0; k < 8; ++k) in.values[size_t(k)] = s16(r.below(4) == 0);
+    for (int k = 0; k < 12; ++k) in.values[size_t(k)] = s16(r.below(4) == 0);
     c.set_input(0, in);
     c.run_frame();
     while (c.drain_audio(sound.data(), sound.size() / 2) > 0) {
@@ -63,6 +63,7 @@ int main(int argc, char** argv) {
     if (rom.size() > 0x150) {
       rom[0x143] = color ? (r.below(2) ? 0x80 : 0xC0) : 0;
       rom[0x147] = r.below(16) == 0 ? u8(r.next()) : kTypes[r.below(sizeof kTypes)];
+      if (r.below(3) == 0) rom[0x146] = 0x03, rom[0x14B] = 0x33;  // (made for the Super Game Boy)
       rom[0x148] = u8(r.below(10));
       rom[0x149] = u8(r.below(8));
       if (r.below(2)) {  // often: a start that turns interrupts on and jumps into the random code
@@ -72,6 +73,14 @@ int main(int argc, char** argv) {
     }
     gb::GbConsole c(color);
     c.set_clock_time(946728000);
+    c.set_option("super_game_boy", int(r.below(3)));
+    c.set_option("super_dual", int(r.below(2)));
+    if (argc > 2 && r.below(4) == 0) {  // (a firmware folder: the whole Super Game Boy, its program meeting garbage)
+      c.set_firmware_dir(argv[2]);
+      c.set_option("super_game_boy", 1 + int(r.below(2)));
+      c.set_option("super_program", 1);
+      c.set_option("super_all", 1);
+    }
     std::string error;
     if (!c.load(rom.data(), rom.size(), error)) {
       CHECK(!error.empty());
@@ -81,7 +90,7 @@ int main(int argc, char** argv) {
     for (const MemoryRegion& m : c.memory_regions())
       if (m.persistent && r.below(2))
         for (size_t i = 0; i < m.size; ++i) m.data[i] = u8(r.next() >> 7);  // a battery file of garbage
-    run(c, r, 4);
+    run(c, r, c.super_game_boy() ? 250 : 4);  // (its program takes a while to start the Game Boy)
     for (const OptionDesc& o : c.options()) c.set_option(o.id, int(r.below(u32(o.choices.size()))));
     c.set_read_patches({{r.below(0x8000), u8(r.next()), -1}, {r.below(0x10000), 1, 2}});
     run(c, r, 2);

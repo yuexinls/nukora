@@ -10,9 +10,12 @@
 #include <QQuickWindow>
 #include <QSGImageNode>
 #include <QSGTexture>
+#include <QSGRendererInterface>
+#include <algorithm>
 #include <memory>
 
 #include "frontend/qt/qt_keys.h"
+#include "frontend/qt/screen_effect.h"
 
 namespace emu::frontend {
 
@@ -23,7 +26,8 @@ namespace {
 // old one. Children are destroyed after this, and never touch the texture.
 class FrameNode : public QSGNode {
  public:
-  QSGImageNode* image = nullptr;
+  QSGImageNode* image = nullptr;       // one of these two
+  ScreenEffectNode* effect = nullptr;
   std::unique_ptr<QSGTexture> texture;
 };
 
@@ -73,6 +77,27 @@ void EmulatorView::setSmoothPixels(bool on) {
   update();
 }
 
+void EmulatorView::setTvEffect(int strength) {
+  strength = std::clamp(strength, 0, 3);
+  if (strength == tv_effect_) return;
+  tv_effect_ = strength;
+  emit tvEffectChanged();
+  update();
+}
+
+void EmulatorView::setLcdEffect(int strength) {
+  strength = std::clamp(strength, 0, 3);
+  if (strength == lcd_effect_) return;
+  lcd_effect_ = strength;
+  emit lcdEffectChanged();
+  update();
+}
+
+bool EmulatorView::effectsPossible() const {
+  return QQuickWindow::sceneGraphBackend() != QLatin1String("software") &&
+         (!window() || window()->rendererInterface()->graphicsApi() != QSGRendererInterface::Software);
+}
+
 void EmulatorView::onFrame() {
   const FrameCopy& f = backend_->frame();
   const QSize display(f.display_width > 0 ? f.display_width : f.width,
@@ -106,6 +131,7 @@ void EmulatorView::report_shown_size() {
 void EmulatorView::itemChange(ItemChange change, const ItemChangeData& data) {
   QQuickItem::itemChange(change, data);
   if (change == ItemSceneChange && backend_) backend_->attachWindow(data.window);
+  if (change == ItemSceneChange) emit effectsPossibleChanged();
 }
 
 void EmulatorView::geometryChange(const QRectF& now, const QRectF& before) {
@@ -123,11 +149,14 @@ QSGNode* EmulatorView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
   }
   if (!node) {
     node = new FrameNode;
-    node->image = window()->createImageNode();
-    node->image->setOwnsTexture(false);
-    node->appendChildNode(node->image);
     uploaded_serial_ = 0;
   }
+  // How to draw it: plain, or as the console's screen did.
+  const emu::Screen screen = backend_->screen();
+  const int strength = !effectsPossible() ? 0 : screen == emu::Screen::Tv ? tv_effect_ : lcd_effect_;
+  const auto kind = screen == emu::Screen::Tv    ? ScreenEffectNode::Kind::Tv
+                    : screen == emu::Screen::Lcd ? ScreenEffectNode::Kind::Lcd
+                                                 : ScreenEffectNode::Kind::LcdColor;
   if (f->serial != uploaded_serial_ || !node->texture) {
     // 0x00RRGGBB -> 0xffRRGGBB (QImage::Format_RGB32 wants the top byte set).
     QImage img(f->width, f->height, QImage::Format_RGB32);
@@ -138,9 +167,41 @@ QSGNode* EmulatorView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     }
     std::unique_ptr<QSGTexture> texture(window()->createTextureFromImage(img));
     if (!texture) return node;
-    node->image->setTexture(texture.get());
+    if (node->image) node->image->setTexture(texture.get());
     node->texture = std::move(texture);  // the old one goes only now
     uploaded_serial_ = f->serial;
+  }
+  if (strength > 0) {
+    if (node->image) {
+      node->removeChildNode(node->image);
+      delete node->image;
+      node->image = nullptr;
+    }
+    if (node->effect && node->effect->kind() != kind) {
+      node->removeChildNode(node->effect);
+      delete node->effect;
+      node->effect = nullptr;
+    }
+    if (!node->effect) {
+      node->effect = new ScreenEffectNode(kind);
+      node->appendChildNode(node->effect);
+    }
+    const qreal dpr = window()->effectiveDevicePixelRatio();
+    node->effect->set(node->texture.get(), picture_rect_,
+                      {kind, strength, QSize(f->width, f->height), display_.width(), picture_rect_.size() * dpr,
+                       backend_->panelColor()});  // (always marked changed: see below)
+    return node;
+  }
+  if (node->effect) {
+    node->removeChildNode(node->effect);
+    delete node->effect;
+    node->effect = nullptr;
+  }
+  if (!node->image) {
+    node->image = window()->createImageNode();
+    node->image->setOwnsTexture(false);
+    node->image->setTexture(node->texture.get());
+    node->appendChildNode(node->image);
   }
   const QSGTexture::Filtering filter = smooth_ ? QSGTexture::Linear : QSGTexture::Nearest;
   node->image->setFiltering(filter);

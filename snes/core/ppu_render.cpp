@@ -50,11 +50,11 @@ constexpr Depths kDepth[9] = {
 constexpr int kObjSize[8][4] = {{8, 8, 16, 16},   {8, 8, 32, 32},   {8, 8, 64, 64},   {16, 16, 32, 32},
                                 {16, 16, 64, 64}, {32, 32, 64, 64}, {16, 32, 32, 64}, {16, 32, 32, 32}};
 
-// 5-bit channel x brightness (0-15) -> 8-bit.
+// 5-bit channel x brightness (0-15) -> 8-bit: 0 is black, then (b + 1) / 16.
 struct Brightness {
   u8 v[16][32];
   constexpr Brightness() : v{} {
-    for (int b = 0; b < 16; ++b)
+    for (int b = 1; b < 16; ++b)
       for (int c = 0; c < 32; ++c) v[b][c] = static_cast<u8>(((c << 3) | (c >> 2)) * (b + 1) / 16);
   }
 };

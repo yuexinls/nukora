@@ -7,7 +7,7 @@
 // Runs a Game Boy test ROM and reads its verdict.
 //
 //   gb_test_runner <rom> [--seconds N] [--quiet] [--expect ref.png] [--png out.png]
-//                  [--keys down,down,a] [--crc HEX] [--model dmg|cgb] [--boot file]
+//                  [--keys down,down,a] [--crc HEX] [--model dmg|cgb|sgb|sgb2] [--boot file]
 //
 // blargg's ROMs print their results through the serial port and end with
 // "Passed" or "Failed" (cpu_instrs prints one line per sub-test, then
@@ -29,7 +29,7 @@
 // 6 frames), for menus such as rtc3test's. --crc: the verdict is the CRC-32 of
 // the screen's shades after the given time (a regression check for games,
 // whose right picture no test ROM states). The model: the CGB for Color-only
-// ROMs, else the DMG, unless --model says.
+// ROMs, else the DMG, unless --model says (sgb: the picture with its border, 256 x 224).
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -45,6 +45,11 @@
 
 namespace {
 std::vector<emu::u32> screen(emu::gb::GameBoy& gb) {
+  if (gb.is_sgb()) {
+    std::vector<emu::u32> px(size_t(emu::gb::Sgb::kWidth) * emu::gb::Sgb::kHeight);
+    gb.sgb().compose(px.data());
+    return px;
+  }
   static const emu::u32 kShades[4] = {0xFFFFFF, 0xAAAAAA, 0x555555, 0x000000};
   std::vector<emu::u32> px(160 * 144);
   for (size_t i = 0; i < px.size(); ++i) {
@@ -105,7 +110,8 @@ int main(int argc, char** argv) {
   const std::vector<emu::u8> rom((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   emu::gb::GameBoy gb;
   const bool color_flag = rom.size() > 0x143 && rom[0x143] == 0xC0;
-  gb.set_model(model == "cgb" || (model.empty() && color_flag) ? emu::gb::GameBoy::Model::Cgb : emu::gb::GameBoy::Model::Dmg);
+  if (model == "sgb" || model == "sgb2") gb.set_model(model == "sgb" ? emu::gb::GameBoy::Model::Sgb : emu::gb::GameBoy::Model::Sgb2);
+  else gb.set_model(model == "cgb" || (model.empty() && color_flag) ? emu::gb::GameBoy::Model::Cgb : emu::gb::GameBoy::Model::Dmg);
   std::string error;
   if (!boot_file.empty()) {  // (a boot ROM to run first: dmg_boot.bin or cgb_boot.bin)
     std::ifstream bf(boot_file, std::ios::binary);
@@ -130,14 +136,15 @@ int main(int argc, char** argv) {
       gb.run_frame();
     }
     emu::u32 crc = ~0u;
-    for (int i = 0; i < 160 * 144; ++i) {
-      crc ^= gb.ppu().frame()[i];
+    const std::vector<emu::u32> composed = gb.is_sgb() ? screen(gb) : std::vector<emu::u32>{};
+    for (size_t i = 0; i < (gb.is_sgb() ? composed.size() : 160 * 144); ++i) {  // (sgb: the whole picture's colours)
+      crc ^= gb.is_sgb() ? composed[i] : gb.ppu().frame()[i];
       for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
     }
     crc = ~crc;
     if (!png_out.empty()) {
       const std::vector<emu::u32> px = screen(gb);
-      emu::frontend::write_png(png_out, px.data(), 160, 144);
+      emu::frontend::write_png(png_out, px.data(), gb.is_sgb() ? 256 : 160, gb.is_sgb() ? 224 : 144);
     }
     std::printf("%s: screen CRC %08X%s\n", argv[1], crc, crc == want_crc ? " (as expected)" : "");
     return crc == want_crc ? 0 : 1;
@@ -164,7 +171,7 @@ int main(int argc, char** argv) {
     }
     if (done) gb.run_frame(), gb.run_frame();  // (the frame being drawn, then a whole one)
     const std::vector<emu::u32> got = screen(gb);
-    if (!png_out.empty()) emu::frontend::write_png(png_out, got.data(), 160, 144);
+    if (!png_out.empty()) emu::frontend::write_png(png_out, got.data(), gb.is_sgb() ? 256 : 160, gb.is_sgb() ? 224 : 144);
     int diff = 0;
     for (size_t i = 0; i < got.size(); ++i) diff += (got[i] & 0xFFFFFF) != (want[i] & 0xFFFFFF);
     if (diff == 0) {
@@ -202,7 +209,7 @@ int main(int argc, char** argv) {
   if (!quiet || verdict != 1) std::printf("%s", text.c_str());
   if (!png_out.empty()) {
     const std::vector<emu::u32> px = screen(gb);
-    emu::frontend::write_png(png_out, px.data(), 160, 144);
+    emu::frontend::write_png(png_out, px.data(), gb.is_sgb() ? 256 : 160, gb.is_sgb() ? 224 : 144);
   }
   const double emulated = frame * 70224.0 / 4194304.0;
   if (verdict == 1) {
