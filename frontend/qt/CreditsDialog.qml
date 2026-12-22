@@ -9,27 +9,36 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import NukoraStyle
 
 Dialog {
     id: dialog
 
     title: qsTr("Credits")
     modal: true
-    standardButtons: Dialog.Close
 
     component Entry: Label {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         textFormat: Text.StyledText
-        linkColor: palette.link
+        color: Theme.textSecondary
+        lineHeight: 1.15
         onLinkActivated: (link) => Qt.openUrlExternally(link)
         HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
     }
 
-    contentItem: ColumnLayout {
+    contentItem: Flickable {
+        implicitHeight: lines.implicitHeight
+        contentHeight: lines.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        ColumnLayout {
+        id: lines
+        width: parent.width - 12
         spacing: 10
-        Label { text: "Nukora " + Qt.application.version; font.bold: true; font.pixelSize: 18 }
-        Label { text: qsTr("Artwork"); font.bold: true }
+        Heading { text: "Nukora " + Qt.application.version; font.pixelSize: Theme.title }
+        Label { text: qsTr("Artwork"); font.weight: Font.DemiBold; }
         Entry {
             objectName: "controllerCredit"
             text: "NES controller: <i>Nes controller.svg</i> by "
@@ -52,11 +61,26 @@ Dialog {
                   + "<a href=\"https://commons.wikimedia.org/wiki/User:Mizunoryu\">Mizunoryu</a>, "
                   + "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>. Wordmark removed."
         }
-        Label { text: qsTr("Built with"); font.bold: true; Layout.topMargin: 6 }
+        Entry {
+            objectName: "consoleCredit"
+            text: "Console photos: <a href=\"https://commons.wikimedia.org/wiki/User:Evan-Amos\">Evan-Amos</a>, via Wikimedia Commons, "
+                  + "public domain. Nintendo's logos removed."
+        }
+        Entry {
+            objectName: "iconCredit"
+            text: "Icons: <a href=\"https://lucide.dev/\">Lucide</a> (ISC licence)"
+        }
+        Entry {
+            objectName: "fontCredit"
+            text: "Fonts: <a href=\"https://github.com/rsms/inter\">Inter</a> by The Inter Project Authors and "
+                  + "<a href=\"https://github.com/googlefonts/manrope\">Manrope</a> by The Manrope Project Authors "
+                  + "(<a href=\"https://openfontlicense.org/\">SIL Open Font License 1.1</a>)"
+        }
+        Label { text: qsTr("Built with"); font.weight: Font.DemiBold; Layout.topMargin: 6 }
         Entry { text: "<a href=\"https://www.qt.io/\">Qt 6</a> (LGPL v3)" }
         Entry { text: "<a href=\"https://www.libsdl.org/\">SDL 2</a> (zlib licence): sound and gamepads" }
         Entry { text: "<a href=\"https://github.com/RetroAchievements/rcheevos\">rcheevos</a> by RetroAchievements (MIT): achievements" }
-        Label { text: qsTr("Services"); font.bold: true; Layout.topMargin: 6 }
+        Label { text: qsTr("Services"); font.weight: Font.DemiBold; Layout.topMargin: 6 }
         Entry {
             text: "Game names and box art from <a href=\"https://www.libretro.com/\">libretro</a>'s "
                   + "<a href=\"https://github.com/libretro/libretro-database\">game database</a> and "
@@ -65,8 +89,8 @@ Dialog {
         Entry { text: "Achievements by <a href=\"https://retroachievements.org/\">RetroAchievements</a>" }
         Entry {
             Layout.topMargin: 6
-            opacity: 0.7
             text: "Nukora is licensed under the <a href=\"https://mozilla.org/MPL/2.0/\">Mozilla Public License 2.0</a>."
         }
+    }
     }
 }

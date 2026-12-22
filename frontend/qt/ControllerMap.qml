@@ -15,6 +15,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
 import Nukora
+import NukoraStyle
 
 Control {
     id: map
@@ -100,8 +101,8 @@ Control {
     function px(x) { return drawX + (x - layout.vx) * scale }
     function py(y) { return drawY + (y - layout.vy) * scale }
 
-    readonly property color ink: palette.windowText
-    readonly property color accent: palette.highlight
+    readonly property color ink: Theme.text
+    readonly property color accent: Theme.brand
     function shade(a) { return Qt.rgba(ink.r, ink.g, ink.b, a) }
     function lit(role) { return backend.captureRole === role && backend.capturePad === pad }
 
@@ -195,14 +196,15 @@ Control {
             id: box
             anchors.fill: parent
             highlighted: c.capturing
-            padding: 2
+            leftPadding: 4
+            rightPadding: 4
             contentItem: Label {
                 text: c.capturing ? "…" : (c.bound === "" ? "—" : c.bound)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 font.pixelSize: 12
-                color: box.highlighted ? box.palette.highlightedText : box.palette.buttonText
+                color: box.highlighted ? Theme.brandInk : Theme.text
             }
             ToolTip.visible: hovered
             ToolTip.delay: 400
@@ -214,8 +216,9 @@ Control {
             x: parent.width - 11; y: -9
             width: 18; height: 18
             padding: 0
-            text: "×"
-            font.pixelSize: 11
+            icon.name: "x"
+            iconSize: 11
+            background: Rectangle { radius: 9; color: parent.hovered ? Theme.brand : Theme.elevatedHover }
             focusPolicy: Qt.NoFocus
             onClicked: map.backend.clearBinding(c.role, map.pad)
         }

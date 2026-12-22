@@ -130,6 +130,7 @@ namespace emu::frontend {
   ENTRY(RightShoulder, "Right Shoulder") \
   ENTRY(LeftStick, "Left Stick (click)") \
   ENTRY(RightStick, "Right Stick (click)") \
+  ENTRY(Guide, "Guide (Nukora's menu)") \
 
 #define NUKORA_ENUMERATOR(name, label) name,
 enum class Key { NUKORA_KEYS(NUKORA_ENUMERATOR) Count_ };

@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include <QString>
 #include <QUrl>
+#include <QVariantList>
 #include <QVector>
 #include <QtQml/qqmlregistration.h>
 
@@ -32,6 +33,8 @@ class ScreenshotModel : public QAbstractListModel {
   int count() const { return static_cast<int>(shots_.size()); }
 
   Q_INVOKABLE void refresh();
+  // One game's, newest first, as [{url, path, title, timeText}]: those named after its file.
+  Q_INVOKABLE QVariantList ofGame(const QString& game_path, int most) const;
   Q_INVOKABLE bool copyImage(const QString& path) const;  // to the clipboard, to paste anywhere
   Q_INVOKABLE bool remove(const QString& path);
   Q_INVOKABLE static QUrl folderUrl(const QString& path);

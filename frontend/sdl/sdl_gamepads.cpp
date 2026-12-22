@@ -19,6 +19,7 @@ PadButton to_pad_button(Uint8 b) {
     case SDL_CONTROLLER_BUTTON_B: return PadButton::East;
     case SDL_CONTROLLER_BUTTON_X: return PadButton::West;
     case SDL_CONTROLLER_BUTTON_Y: return PadButton::North;
+    case SDL_CONTROLLER_BUTTON_GUIDE: return PadButton::Guide;
     case SDL_CONTROLLER_BUTTON_BACK: return PadButton::Back;
     case SDL_CONTROLLER_BUTTON_START: return PadButton::Start;
     case SDL_CONTROLLER_BUTTON_DPAD_UP: return PadButton::DpadUp;

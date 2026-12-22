@@ -28,6 +28,7 @@
 #include "frontend/emu_thread.h"
 #include "frontend/input_map.h"
 #include "frontend/platform.h"
+#include "frontend/qt/pointer_refresh.h"
 #include "frontend/session.h"
 
 namespace emu::frontend {
@@ -88,6 +89,9 @@ class Backend : public QObject {
   Q_PROPERTY(int bindingsRevision READ bindingsRevision NOTIFY bindingsChanged)
   Q_PROPERTY(int captureRole READ captureRole NOTIFY captureChanged)   // -1: not capturing
   Q_PROPERTY(bool capturePad READ capturePad NOTIFY captureChanged)
+  // Gamepads drive the interface (uiPad, below), not the game: whenever the
+  // game's picture does not have the focus. Main.qml keeps this.
+  Q_PROPERTY(bool uiMode READ uiMode WRITE setUiMode NOTIFY uiModeChanged)
 
  public:
   struct Options {
@@ -202,6 +206,8 @@ class Backend : public QObject {
   Q_INVOKABLE void startCapture(int role, bool pad);
   Q_INVOKABLE void cancelCapture();
   void setBindings(const Bindings& b);
+  bool uiMode() const { return ui_mode_; }
+  void setUiMode(bool on);
   // A gamepad event (from SdlGamepads, or a test).
   void padEvent(const Event& e);
   const Bindings& bindings() const { return input_.bindings(); }
@@ -250,6 +256,9 @@ class Backend : public QObject {
   void bindingsChanged();
   void cheatsApplied();
   void captureChanged();
+  void uiModeChanged();
+  void uiPad(int button, bool down);  // a PadButton while uiMode is on (UiNavigator's)
+  void menuWanted();  // in a game: the guide button, or both sticks pressed
   void message(const QString& text);  // status: "State saved (slot 1)"
   void error(const QString& text);    // needs the user's attention: "Cannot load ..."
 
@@ -292,6 +301,8 @@ class Backend : public QObject {
   int bindings_revision_ = 0;
   int capture_role_ = -1;
   bool capture_pad_ = false;
+  bool ui_mode_ = false;
+  bool left_click_ = false, right_click_ = false;  // the sticks, for menuWanted
 
   // Play tracking (GUI thread).
   QPointer<Library> library_;
@@ -307,6 +318,7 @@ class Backend : public QObject {
 
   // Display sync. Written on the GUI thread, read on the render thread:
   QPointer<QQuickWindow> window_;
+  std::unique_ptr<PointerRefresh> pointer_refresh_;
   std::atomic<double> refresh_hz_{0};
   std::atomic<double> core_hz_{0};
   std::atomic<bool> sync_allowed_{false};  // not the software renderer

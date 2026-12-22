@@ -12,7 +12,6 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QtQml/QQmlExtensionPlugin>
-#include <QQuickStyle>
 #include <QUrl>
 #include <cstdio>
 
@@ -27,10 +26,12 @@
 #include "frontend/qt/metadata.h"
 #include "frontend/qt/screenshots.h"
 #include "frontend/qt/settings.h"
+#include "frontend/qt/ui_setup.h"
 #include "frontend/sdl/sdl_audio.h"
 #include "frontend/sdl/sdl_gamepads.h"
 
-Q_IMPORT_QML_PLUGIN(NukoraPlugin)  // the static QML module "Nukora"
+Q_IMPORT_QML_PLUGIN(NukoraPlugin)  // the static QML modules "Nukora"
+Q_IMPORT_QML_PLUGIN(NukoraStylePlugin)  // and "NukoraStyle"
 
 using namespace emu::frontend;
 using emu::CoreRegistry;
@@ -40,7 +41,7 @@ int main(int argc, char** argv) {
   QGuiApplication::setApplicationName("Nukora");
   QGuiApplication::setApplicationVersion(emu::kNukoraRelease);
   QGuiApplication::setWindowIcon(QIcon(":/qt/qml/Nukora/icons/nukora.png"));  // (the .exe's own icon: nukora.rc)  // (no organization: QStandardPaths would add a folder level)
-  if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle("Fusion");
+  set_up_ui();
 
   QCommandLineParser parser;
   parser.setApplicationDescription("Nukora - an accuracy-first emulator for Nintendo consoles");
@@ -53,7 +54,7 @@ int main(int argc, char** argv) {
   const QCommandLineOption data_dir_opt("data-dir",
                                         "Where Nukora keeps saves, states, screenshots, the library and settings "
                                         "(default: %APPDATA%\\Nukora on Windows, ~/.local/share/Nukora on Linux; "
-                                        "a \"data\" folder beside the program if a portable.txt file is there).",
+                                        "a \"data\" folder next to the program if a portable.txt file is there).",
                                         "DIR");
   parser.addOptions({fullscreen, stretch, mute, no_pace, set, data_dir_opt});
   parser.addPositionalArgument("game", "The game to start (optional).");

@@ -46,6 +46,19 @@ void ScreenshotModel::refresh() {
   emit countChanged();
 }
 
+QVariantList ScreenshotModel::ofGame(const QString& game_path, int most) const {
+  static const QRegularExpression counter("_\\d{3,}$");
+  const QString stem = QFileInfo(game_path).completeBaseName();
+  QVariantList out;
+  for (int i = 0; i < count() && out.size() < most; ++i) {
+    if (QFileInfo(shots_[i].path).completeBaseName().remove(counter) != stem) continue;
+    const QModelIndex at = index(i);
+    out << QVariantMap{{"url", data(at, UrlRole)}, {"path", data(at, PathRole)}, {"title", data(at, TitleRole)},
+                       {"timeText", data(at, TimeTextRole)}};
+  }
+  return out;
+}
+
 int ScreenshotModel::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : count(); }
 
 QVariant ScreenshotModel::data(const QModelIndex& index, int role) const {

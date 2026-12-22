@@ -28,7 +28,12 @@ void GameListModel::refilter() {
   const QString needle = search_.trimmed();
   for (const LibraryGame& g : all_) {
     if (g.hidden && !show_hidden_) continue;
-    if (favorites_only_ && !g.favorite) continue;
+    if (collection_ == "favorites" ? !g.favorite : collection_ == "recent" ? g.last_played <= 0
+                                                : !collection_.isEmpty() && g.system != collection_)
+      continue;
+    if ((filter_ == Played && g.last_played <= 0) || (filter_ == NotPlayed && g.last_played > 0) ||
+        (filter_ == WithAchievements && g.ach_total <= 0))
+      continue;
     if (!needle.isEmpty() && !g.title.contains(needle, Qt::CaseInsensitive) &&
         !g.tags.join(' ').contains(needle, Qt::CaseInsensitive) && !g.system_name.contains(needle, Qt::CaseInsensitive))
       continue;
@@ -38,9 +43,10 @@ void GameListModel::refilter() {
     const int c = QString::localeAwareCompare(a.title.toCaseFolded(), b.title.toCaseFolded());
     return c != 0 ? c < 0 : a.path < b.path;
   };
-  const int key = sort_;
+  const bool recent = collection_ == "recent";
+  const int key = recent ? ByLastPlayed : sort_;
   std::stable_sort(v.begin(), v.end(), [&](const LibraryGame& a, const LibraryGame& b) {
-    if (a.favorite != b.favorite) return a.favorite;
+    if (!recent && a.favorite != b.favorite) return a.favorite;
     switch (key) {
       case ByLastPlayed:
         if (a.last_played != b.last_played) return a.last_played > b.last_played;  // never played: last
@@ -82,7 +88,10 @@ int GameListModel::rowCount(const QModelIndex& parent) const { return parent.isV
 
 QVariant GameListModel::data(const QModelIndex& index, int role) const {
   if (!index.isValid() || index.row() < 0 || index.row() >= count()) return {};
-  const LibraryGame& g = shown_[index.row()];
+  return role_of(shown_[index.row()], role);
+}
+
+QVariant GameListModel::role_of(const LibraryGame& g, int role) {
   switch (role) {
     case HashRole: return g.hash;
     case Qt::DisplayRole:
@@ -126,13 +135,49 @@ QHash<int, QByteArray> GameListModel::roleNames() const {
           {AchTotalRole, "achTotal"},   {AchUnlockedRole, "achUnlocked"}, {AchBadgesRole, "achBadges"}};
 }
 
-QVariantMap GameListModel::get(int row) const {
+QVariantMap GameListModel::roles_of(const LibraryGame& g) const {
   QVariantMap m;
-  if (row < 0 || row >= count()) return m;
   const auto names = roleNames();
-  for (auto it = names.begin(); it != names.end(); ++it)
-    m.insert(QString::fromLatin1(it.value()), data(index(row), it.key()));
+  for (auto it = names.begin(); it != names.end(); ++it) m.insert(QString::fromLatin1(it.value()), role_of(g, it.key()));
   return m;
+}
+
+QVariantMap GameListModel::get(int row) const {
+  return row < 0 || row >= count() ? QVariantMap{} : roles_of(shown_[row]);
+}
+
+QVariantMap GameListModel::game(const QString& hash) const {
+  for (const LibraryGame& g : all_)
+    if (g.hash == hash) return roles_of(g);
+  return {};
+}
+
+int GameListModel::indexOf(const QString& hash) const {
+  for (int i = 0; i < count(); ++i)
+    if (shown_[i].hash == hash) return i;
+  return -1;
+}
+
+QVariantMap GameListModel::counts() const {
+  int shown = 0, favorites = 0, recent = 0;
+  QHash<QString, int> systems;
+  for (const LibraryGame& g : all_) {
+    if (g.hidden) continue;
+    ++shown;
+    favorites += g.favorite;
+    recent += g.last_played > 0;
+    ++systems[g.system];
+  }
+  QVariantMap m{{QString(), shown}, {"favorites", favorites}, {"recent", recent}};
+  for (auto it = systems.begin(); it != systems.end(); ++it) m.insert(it.key(), it.value());
+  return m;
+}
+
+QVariantMap GameListModel::lastGame() const {
+  const LibraryGame* last = nullptr;
+  for (const LibraryGame& g : all_)
+    if (!g.hidden && g.last_played > 0 && (!last || g.last_played > last->last_played)) last = &g;
+  return last ? roles_of(*last) : QVariantMap{};
 }
 
 void GameListModel::setSearch(const QString& s) {
@@ -149,9 +194,16 @@ void GameListModel::setSortKey(int key) {
   refilter();
 }
 
-void GameListModel::setFavoritesOnly(bool on) {
-  if (on == favorites_only_) return;
-  favorites_only_ = on;
+void GameListModel::setCollection(const QString& id) {
+  if (id == collection_) return;
+  collection_ = id;
+  emit viewChanged();
+  refilter();
+}
+
+void GameListModel::setFilter(int filter) {
+  if (filter == filter_ || filter < Everything || filter > WithAchievements) return;
+  filter_ = filter;
   emit viewChanged();
   refilter();
 }

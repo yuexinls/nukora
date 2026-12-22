@@ -9,101 +9,108 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Nukora
+import NukoraStyle
 
-Pane {
+FocusScope {
     id: page
 
     required property ScreenshotModel shots
-    property var selected: ({})
+    signal screenshotRequested(var shot)
+    function focusPage() { grid.forceActiveFocus() }
+    function step(by) {}
+    function start() {}
 
-    padding: 0
     onVisibleChanged: if (visible) shots.refresh()
+    Component.onCompleted: shots.refresh()
 
+    RowLayout {
+        id: head
+        x: Theme.spaceXl
+        y: Theme.spaceXl
+        width: parent.width - 2 * Theme.spaceXl
+        Heading { Layout.fillWidth: true; text: qsTr("Screenshots"); font.pixelSize: 24 }
+        Label {
+            visible: page.shots.count > 0
+            text: page.shots.count === 1 ? qsTr("1 picture") : qsTr("%1 pictures").arg(page.shots.count)
+            color: Theme.textSecondary
+            font.pixelSize: Theme.small
+        }
+    }
     GridView {
         id: grid
         objectName: "screenshotGrid"
+        function show() { if (currentItem) page.screenshotRequested(currentItem.shot) }
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.topMargin: head.y + head.height + Theme.spaceM
+        anchors.leftMargin: Theme.spaceXl - 6
+        anchors.rightMargin: Theme.spaceXl - 6
         clip: true
+        focus: true
+        activeFocusOnTab: true
+        keyNavigationEnabled: true
+        highlightMoveDuration: 0
+        boundsBehavior: Flickable.StopAtBounds
         model: page.shots
-        cellWidth: Math.max(180, Math.floor(width / Math.max(1, Math.floor(width / 230))))
-        cellHeight: cellWidth * 240 / 256 + 46
+        cellWidth: Math.floor(width / Math.max(1, Math.floor(width / 230)))
+        cellHeight: Math.round((cellWidth - 28) * 240 / 256) + 76
         ScrollBar.vertical: ScrollBar {}
-        delegate: ItemDelegate {
+        Keys.onReturnPressed: show()
+        Keys.onEnterPressed: show()
+        delegate: Item {
             id: tile
+            required property int index
             required property string url
             required property string path
             required property string title
             required property string system
             required property string timeText
+            readonly property bool selected: GridView.isCurrentItem
+            readonly property var shot: ({ url: url, path: path, title: title, timeText: timeText })
             width: grid.cellWidth
             height: grid.cellHeight
-            padding: 6
-            contentItem: ColumnLayout {
-                spacing: 4
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 6
+                radius: Theme.radiusCard
+                color: over.hovered ? Theme.elevated : Theme.surface
+                Behavior on color { ColorAnimation { duration: Theme.fast } }
+                border.width: tile.selected && grid.activeFocus ? 2 : 1
+                border.color: tile.selected && grid.activeFocus ? Theme.brandHighlight : Theme.borderSubtle
                 Image {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
+                    anchors.fill: parent
+                    anchors.margins: 8
+                    anchors.bottomMargin: 54
                     source: tile.url
                     sourceSize.width: 320
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                 }
-                Label { Layout.fillWidth: true; text: tile.title; elide: Text.ElideRight; font.bold: true }
-                Label {
-                    Layout.fillWidth: true
-                    text: (tile.system !== "" ? tile.system + "  ·  " : "") + tile.timeText
-                    opacity: 0.6
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
+                Column {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 10
+                    spacing: 2
+                    Label { width: parent.width; text: tile.title; elide: Text.ElideRight; font.weight: Font.DemiBold; font.pixelSize: Theme.small }
+                    Label {
+                        width: parent.width
+                        text: (tile.system !== "" ? tile.system + "  ·  " : "") + tile.timeText
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.caption
+                        elide: Text.ElideRight
+                    }
                 }
-            }
-            onClicked: {
-                page.selected = { url: tile.url, path: tile.path, title: tile.title }
-                viewer.open()
+                HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: { grid.currentIndex = tile.index; grid.forceActiveFocus(); grid.show() } }
             }
         }
     }
-
-    Label {
+    Column {
         anchors.centerIn: parent
         visible: page.shots.count === 0
-        opacity: 0.6
-        font.pixelSize: 16
-        text: qsTr("No screenshots yet  ·  F12 in a game")
-    }
-
-    Popup {
-        id: viewer
-        objectName: "screenshotViewer"
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: parent ? parent.width * 0.9 : 800
-        height: parent ? parent.height * 0.9 : 600
-        modal: true
-        padding: 12
-        contentItem: ColumnLayout {
-            spacing: 8
-            Image {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                source: page.selected.url || ""
-                fillMode: Image.PreserveAspectFit
-                smooth: false  // pixels stay pixels
-            }
-            RowLayout {
-                Label { text: page.selected.title || ""; font.bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
-                Button {
-                    text: qsTr("Copy")
-                    onClicked: if (page.shots.copyImage(page.selected.path)) copied.restart()
-                    ToolTip.visible: copied.running
-                    ToolTip.text: qsTr("Copied")
-                    Timer { id: copied; interval: 1500 }
-                }
-                Button { text: qsTr("Show in folder"); onClicked: Qt.openUrlExternally(page.shots.folderUrl(page.selected.path)) }
-                Button { text: qsTr("Delete"); onClicked: { page.shots.remove(page.selected.path); viewer.close() } }
-                Button { text: qsTr("Close"); onClicked: viewer.close() }
-            }
-        }
+        spacing: Theme.spaceM
+        Icon { anchors.horizontalCenter: parent.horizontalCenter; icon: "image"; size: 36; color: Theme.textDisabled }
+        Heading { text: qsTr("No screenshots yet"); font.pixelSize: Theme.title; anchors.horizontalCenter: parent.horizontalCenter }
+        Label { text: qsTr("Press F12 in a game to take one"); color: Theme.textSecondary; anchors.horizontalCenter: parent.horizontalCenter }
     }
 }

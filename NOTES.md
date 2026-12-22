@@ -47,6 +47,7 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 32. Game Boy Color | done here: double speed, WRAM/VRAM banks, general and H-blank DMA, KEY0/KEY1/RP/SVBK/FF72-75, the CGB PPU (palette RAM, BG attributes, OAM-order and BG-priority rules, compatibility mode), the CGB APU differences (PCM12/34, wave RAM, lengths at power-off), system "gbc" (.gbc and every game with the Color flag), colour correction (on by default), colourising DMG games through cgb_boot.bin (off by default; disabled in Settings without the file). cgb-acid2 pixel-perfect, cgb-acid-hell 2 pixels off, blargg cpu_instrs/instr_timing/interrupt_time/halt_bug/cgb_sound (+12 singles) on the CGB, mooneye's 5 CGB tests, 9 SameSuite tests, mealybug 1 (CGB). See "Game Boy: the Color (M32)". The user on Windows played Link's Awakening DX and others: Chomp's chain and the HUD flickered oddly (HUD when the screen scrolls sideways), faint repeated pops in all games' music. Fixed after: the STAT write bug ran on the CGB too (spurious STAT interrupts: the likely cause of both flickers, unconfirmed without the ROM), line 0's mode-0 STAT source, HDMA stop; the pops (the DACs' DC steps, now a "clean" output by default). The user's boot ROMs now in gb/tests/firmware (boot tests + a colourised Link's Awakening) |
 | 33. Around the Game Boy core | done here: RetroAchievements memory maps for "gb"/"gbc", Game Genie and GameShark codes, box art for dual-mode games filed under Game Boy, the controls page's Game Boy, recordings checked on Pokemon Crystal, core_bench. See "Game Boy: around the core (M33)". User-verified on Windows ("works really well") |
 | 34. Compatibility and v0.6.0 | the user on Windows: Link's Awakening, DX, Oracle of Ages, Pokemon Red and Crystal, "nothing looks wrong". Done here: realistic LCD ghosting, PCM12/34 fixed, square/noise start delays, gb_fuzz_test, save-state checksums, release files. See "Game Boy: compatibility (M34)". **v0.6.0-alpha prepared, to be tagged by the user** |
+| 35. The visual overhaul (v0.7.0) | the user on Windows: "deeply satisfied with the overall design". Reported and fixed here: the achievements window without a game, gamepads lost after a menu entry opened a dialog, the stuttering mouse pointer (confirmed smooth: variable refresh rate), hover colours in the bar, drop-downs and the mods window with a gamepad. The user gave the console pictures. See "The interface (M35)" |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -1081,6 +1082,65 @@ SNES Game Genie, speed.
   unthreaded runs). A write stalled by antivirus or a synced folder can no
   longer freeze the game. (A suspect for both the Zelda and ALttP freezes:
   both games write battery RAM on item/progress events.)
+
+## The interface (M35)
+
+- **Tokens and controls:** frontend/qt/style is a Qt Quick Controls style of our
+  own ("NukoraStyle", chosen in ui_setup.cpp; anything missing falls back to
+  Qt's Basic). Theme.qml holds every colour, size, radius and duration (the
+  user's palette; Inter and Manrope; 12/10/8 px; 140/180/200 ms): nothing else
+  hard-codes them. Two in-between surfaces, a hover and a danger colour are ours.
+  A property may not be called on<Capital>...: QML takes it for a signal handler.
+- **Pages** (Main.qml `page`): "home" (HomePage.qml, the carousel), "library"
+  (LibraryPage.qml + GameDetails.qml), "screenshots". Home and screenshots are
+  unloaded when not shown and while a game runs; the library stays, hidden.
+  Consoles.qml lists the consoles, those in development with ready: false. A new
+  console needs its entry there and, when there is one, a picture (`art`;
+  without one its initials are drawn).
+- **GameListModel** has one `collection` ("", "favorites", "recent" or a console)
+  and a `filter` inside it; `counts` feeds the sidebar and the carousel.
+- **Covers:** the grid's shape follows the console's usual box; images are
+  decoded at about the size shown.
+- **Without a mouse:** UiNavigator (ui_navigator.*) gives arrow keys that nothing
+  used to the nearest control in that direction; Backend sends gamepads there
+  (uiPad) while `uiMode` is on, which is whenever the game's picture lacks the
+  focus. Arrow keys are offered item by item, not to the window: a popup accepts
+  every key. ItemDelegates have no focus policy of their own in Qt: the style gives
+  them one. GridView's own Left wraps to the row above: LibraryPage.jump().
+- **The game menu** (GameMenu.qml): Esc, the guide button, or both sticks. It
+  pauses; a dialog opened from it keeps the pause (`resumeLater`). **Esc no longer
+  leaves fullscreen in a game** (F11 or the menu does).
+- **A click opens a game's page at once**; a second click within 350 ms plays it
+  (an area over the page takes it), so a single click never waits.
+- **Drop-downs and Return:** QQuickComboBox chooses and closes on Return's *release*; the
+  style opens on the release too (style/ComboBox.qml), or a gamepad's press would open
+  and close it at once.
+- **OptionList.qml** (cheats, mods) keeps the keyboard's or gamepad's place when its list
+  is replaced after each change. A dialog opened while another one closes loses the
+  focus to the page: refocus() hands it back.
+- **The sidebar's pictures** are the user's console photos, small (the consoles without
+  their controllers, 96 px, the Nintendo 64 lightened). Nintendo's logos are not used,
+  altered ones neither: a changed word leaves the design recognisable.
+- **Hover colours:** a control on a bar must get lighter than the bar (elevatedHover on
+  elevated), and fade from Theme.clear(colour), never from "transparent" (black): the
+  user saw the bar's buttons flash dark and go back. qt_shell_test samples the pixels.
+- **Focus after a menu:** a menu's `closed` comes after the entry it triggered: refocus()
+  must do nothing while a dialog is open (activePopups), or the page behind gets
+  the keys and the gamepad.
+- **The mouse pointer (PointerRefresh):** with G-SYNC/FreeSync on for windows, the screen
+  refreshes when the front window presents, so over a still page the pointer
+  stutters (known for Blender, Shotcut and Qt itself, QTBUG-90406). The window presents
+  at every refresh while the mouse moves over it, and 0.5 s more. The user:
+  "the mouse pointer is smooth now".
+- **Console pictures (art/consoles):** the user's six photos (Evan-Amos, public domain),
+  cropped, 720 px on the long side, Nintendo's logos painted over in the shade and grain
+  around them; "Game Boy", "Color" and "Advance" stay.
+- **The user's exact Qt here:** a program built with the sandbox's Qt 6.4 runs on
+  PySide6's Qt 6.12.1 (LD_LIBRARY_PATH, QT_PLUGIN_PATH and QML_IMPORT_PATH into the
+  PySide6 package): qt_shell_test passes there too.
+- Snapshots are written with QSaveFile: a page could read one half-written.
+- Qt 6.4 is still the oldest version: AbstractButton.click() came later (use
+  clicked()). PySide6 on pip is a way to try the QML on the user's Qt.
 
 ## Roadmap to 1.0 (agreed with the user, 2026-12-17)
 - v0.5.0 SNES: the remaining chips SPC7110, CX4, OBC-1, ST010/ST011 (ST018,

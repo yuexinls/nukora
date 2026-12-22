@@ -4,8 +4,8 @@
 // If a copy of the MPL was not distributed with this file,
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// The Qt shell's window: menus, the game picture, drag and drop, status
-// toasts. Keyboard shortcuts are window-wide; the game keys go to the
+// Nukora's window: the pages (consoles, library, screenshots) or the running
+// game's picture under one bar, the menus and dialogs, drag and drop, toasts. Keyboard shortcuts are window-wide; the game keys go to the
 // EmulatorView, which keeps the focus. (Only Qt 6.4-era QML is used here.)
 import QtQuick
 import QtQuick.Controls
@@ -13,6 +13,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import Nukora
+import NukoraStyle
 
 ApplicationWindow {
     id: window
@@ -29,17 +30,21 @@ ApplicationWindow {
     property bool startFullscreen: false
     property alias integerScale: view.integerScale
     readonly property bool fullscreen: visibility === Window.FullScreen
+    readonly property bool browsing: games !== null && library !== null && !backend.hasGame
+    property string page: "home"  // "home" (the consoles), "library" or "screenshots"
     property bool showTimer: false  // the run's timer, top right (always shown while recording or replaying)
     onShowTimerChanged: if (settings) settings.setValue("view/timer", showTimer)
 
-    width: 768
-    height: 720 + (menuBar ? menuBar.implicitHeight : 0)
-    minimumWidth: 256
-    minimumHeight: 240
+    width: games ? 1200 : 768
+    height: games ? 780 : 720 + topBar.implicitHeight
+    minimumWidth: browsing ? 720 : 256   // (a game's window may be small)
+    minimumHeight: browsing ? 540 : 240
     visible: true
-    color: "black"
+    color: browsing ? Theme.background : "black"
+    font.family: Theme.uiFont
+    font.pixelSize: Theme.body
     title: {
-        let t = backend.hasGame ? "Nukora - " + backend.gameName : (games ? "Nukora - Library" : "Nukora")
+        let t = backend.hasGame ? "Nukora - " + backend.gameName : (!browsing || page === "home" ? "Nukora" : page === "library" ? "Nukora - Library" : "Nukora - Screenshots")
         if (backend.paused) t += " [paused]"
         else if (backend.fastForward) t += " [fast-forward]"
         else if (backend.hasGame && backend.fps > 0) t += " - " + backend.fps.toFixed(1) + " fps"
@@ -56,7 +61,6 @@ ApplicationWindow {
             window.showTimer = settings.boolValue("view/timer", false)
             if (games) {
                 games.sortKey = settings.intValue("library/sort", 0)
-                games.favoritesOnly = settings.boolValue("library/favoritesOnly", false)
                 games.showHidden = settings.boolValue("library/showHidden", false)
             }
         }
@@ -98,44 +102,35 @@ ApplicationWindow {
         modsDialog.gameTitle = title
         modsDialog.open()
     }
+    // The focus back where it belongs: the game, or the page shown.
     function refocus() {
-        if (backend.hasGame || !libraryLoader.visible || !libraryPage.visible) view.forceActiveFocus()
-        else libraryPage.focusList()
-    }
-
-    // A menu entry that shows its shortcut on the right. The shortcuts
-    // themselves are the Shortcut objects below, so they work while the menus
-    // are closed (and in fullscreen, where the menu bar is hidden).
-    component KeyItem: MenuItem {
-        id: item
-        property string keys
-        contentItem: Item {
-            readonly property real indent: item.checkable && item.indicator ? item.indicator.width + item.spacing : 0
-            implicitWidth: indent + label.implicitWidth + 32 + keyLabel.implicitWidth
-            implicitHeight: label.implicitHeight
-            Label {
-                id: label
-                x: parent.indent
-                anchors.verticalCenter: parent.verticalCenter
-                // "&Open" -> "Open": & marks the Alt-key letter, which the standard
-                // items hide; "&&" is a literal &.
-                text: item.text.replace(/&&/g, "\u0001").replace(/&/g, "").replace(/\u0001/g, "&")
-                color: item.highlighted ? item.palette.highlightedText : item.palette.windowText
-                opacity: item.enabled ? 1 : 0.5
-            }
-            Label {
-                id: keyLabel
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: item.keys
-                color: label.color
-                opacity: item.enabled ? 0.6 : 0.3
-            }
+        // (A menu's entry may have opened a dialog before the menu itself has closed:
+        // the focus is the dialog's then, or keys and gamepads would act on the page behind.)
+        if (activePopups > 0) {
+            if (!openPopups.some(p => p.activeFocus)) openPopups[0].forceActiveFocus(Qt.TabFocusReason)
+            return
         }
+        if (!browsing) {
+            view.forceActiveFocus()
+            if (resumeLater && backend.hasGame) backend.paused = false
+            resumeLater = false
+        } else if (pageItem) pageItem.focusPage()
     }
+    property bool resumeLater: false  // (a dialog opened from the game's menu, which had paused it)
+    readonly property var pageItem: page === "home" ? homeLoader.item : page === "library" ? libraryLoader.item : shotsLoader.item
+    function showPage(which) { page = which; refocus() }
+    function openConsole(id) { page = "library"; libraryLoader.item.show(id) }
+    function goBack() {
+        if (!browsing) { if (backend.hasGame) view.forceActiveFocus() }
+        else if (page === "library" && libraryLoader.item.back()) return
+        else if (page !== "home") showPage("home")
+        else refocus()
+    }
+    function leaveGame() { if (backend.hasGame && games !== null) backend.closeGame() }
+
     // A checkable entry that follows `on` again after each click (a click
     // would otherwise break the `checked` binding).
-    component CheckItem: KeyItem {
+    component CheckItem: MenuItem {
         id: check
         property bool on
         signal chosen()
@@ -144,75 +139,11 @@ ApplicationWindow {
         onTriggered: { chosen(); checked = Qt.binding(() => check.on) }
     }
 
-    menuBar: MenuBar {
-        visible: !window.fullscreen
-        Menu {
-            title: qsTr("&File")
-            onClosed: window.refocus()
-            KeyItem { text: qsTr("&Open..."); keys: "Ctrl+O"; onTriggered: openDialog.open() }
-            KeyItem { text: qsTr("Back to the &library"); keys: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onTriggered: backend.closeGame() }
-            MenuSeparator {}
-            KeyItem { text: qsTr("&Add a game folder..."); enabled: window.library !== null; onTriggered: folderDialog.open() }
-            KeyItem { text: qsTr("Game &folders..."); enabled: window.library !== null; onTriggered: foldersDialog.open() }
-            KeyItem { text: qsTr("&Rescan the library"); enabled: window.library !== null && !window.library.scanning; onTriggered: window.library.rescan() }
-            MenuSeparator {}
-            KeyItem { text: qsTr("Save &screenshot"); keys: "F12"; enabled: backend.hasGame; onTriggered: backend.screenshot() }
-            KeyItem { text: qsTr("Se&ttings..."); keys: "Ctrl+,"; onTriggered: settingsDialog.open() }
-            MenuSeparator {}
-            KeyItem { text: qsTr("&Quit"); keys: "Ctrl+Q"; onTriggered: Qt.quit() }
-        }
-        Menu {
-            title: qsTr("&Emulation")
-            onClosed: window.refocus()
-            KeyItem { text: backend.paused ? qsTr("&Resume") : qsTr("&Pause"); keys: "P"; enabled: backend.hasGame; onTriggered: backend.paused = !backend.paused }
-            KeyItem { text: qsTr("R&eset"); keys: "R"; enabled: backend.hasGame; onTriggered: backend.reset() }
-            KeyItem { text: qsTr("Fast-forward (hold)"); keys: "Tab"; enabled: false }
-            MenuSeparator {}
-            KeyItem { text: qsTr("&Save state"); keys: "F5"; enabled: backend.hasGame; onTriggered: backend.saveState() }
-            KeyItem { text: qsTr("&Load state"); keys: "F8"; enabled: backend.hasGame; onTriggered: backend.loadState() }
-            MenuSeparator {}
-            KeyItem { text: qsTr("Start a recordin&g"); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: backend.recordMovie() }
-            KeyItem { text: qsTr("Play a recor&ding..."); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: movieDialog.open() }
-            KeyItem {
-                text: backend.movieMode === 2 ? qsTr("S&top the replay") : qsTr("S&top the recording")
-                enabled: backend.movieMode !== 0
-                onTriggered: backend.stopMovie()
-            }
-            MenuSeparator {}
-            KeyItem { text: qsTr("&Cheats..."); enabled: backend.hasGame && window.library !== null; onTriggered: cheatsDialog.open() }
-            KeyItem { text: qsTr("&Mods..."); enabled: backend.hasGame && window.library !== null; onTriggered: window.openMods(backend.gameHash, backend.gameName) }
-            KeyItem { text: qsTr("Ac&hievements..."); enabled: window.achievements !== null; onTriggered: achievementsDialog.open() }
-            Menu {
-                title: qsTr("State s&lot")
-                CheckItem { text: qsTr("Slot 1"); keys: "1"; on: backend.slot === 1; onChosen: backend.slot = 1 }
-                CheckItem { text: qsTr("Slot 2"); keys: "2"; on: backend.slot === 2; onChosen: backend.slot = 2 }
-                CheckItem { text: qsTr("Slot 3"); keys: "3"; on: backend.slot === 3; onChosen: backend.slot = 3 }
-                CheckItem { text: qsTr("Slot 4"); keys: "4"; on: backend.slot === 4; onChosen: backend.slot = 4 }
-            }
-        }
-        Menu {
-            title: qsTr("&View")
-            onClosed: window.refocus()
-            KeyItem { text: qsTr("&Fullscreen"); keys: "F11"; onTriggered: window.toggleFullscreen() }
-            CheckItem { text: qsTr("&Integer scaling"); on: view.integerScale; onChosen: view.integerScale = !view.integerScale }
-            CheckItem { text: qsTr("&TV pixel shape"); on: view.tvShape; onChosen: view.tvShape = !view.tvShape }
-            CheckItem { text: qsTr("&Mute"); keys: "M"; on: backend.muted; onChosen: backend.muted = !backend.muted }
-            CheckItem { text: qsTr("Show the &timer"); on: window.showTimer; onChosen: window.showTimer = !window.showTimer }
-        }
-        Menu {
-            title: qsTr("&Help")
-            onClosed: window.refocus()
-            MenuItem { text: qsTr("&Controls..."); onTriggered: controlsDialog.open() }
-            MenuItem { text: qsTr("C&redits..."); onTriggered: creditsDialog.open() }
-            MenuItem { text: qsTr("&About Nukora..."); onTriggered: aboutDialog.open() }
-        }
-    }
-
-    Shortcut { sequence: StandardKey.Open; onActivated: openDialog.open() }
+    Shortcut { sequences: [StandardKey.Open]; onActivated: openDialog.open() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsDialog.open() }
-    Shortcut { sequence: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onActivated: backend.closeGame() }
-    Shortcut { sequence: StandardKey.Find; enabled: libraryLoader.visible; onActivated: libraryPage.focusSearchTab() }
+    Shortcut { sequence: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onActivated: window.leaveGame() }
+    Shortcut { sequences: [StandardKey.Find]; enabled: window.browsing; onActivated: { window.page = "library"; libraryLoader.item.focusSearch() } }
     // The game's keys only while a game runs (in the library, 1-4 or R mean nothing).
     Shortcut { sequence: "F12"; enabled: backend.hasGame; onActivated: backend.screenshot() }
     Shortcut { sequence: "P"; enabled: backend.hasGame; onActivated: backend.paused = !backend.paused }
@@ -225,12 +156,99 @@ ApplicationWindow {
     Shortcut { sequence: "4"; enabled: backend.hasGame; onActivated: backend.slot = 4 }
     Shortcut { sequence: "M"; enabled: backend.hasGame; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "F11"; onActivated: window.toggleFullscreen() }
-    Shortcut { sequence: "Esc"; enabled: window.fullscreen; onActivated: window.visibility = Window.Windowed }
+    Shortcut { sequence: "Esc"; enabled: view.activeFocus && backend.hasGame; onActivated: gameMenu.open() }  // (elsewhere: UiNavigator)
+
+    // Without a mouse: arrow keys and gamepads everywhere but in the game.
+    UiNavigator {
+        id: navigator
+        objectName: "navigator"
+        window: window
+        backend: window.backend
+        active: window.backend.uiMode
+        readonly property bool free: window.activePopups === 0  // (no dialog or menu over the page)
+        onBack: window.goBack()
+        onMenu: if (mainMenu.visible) mainMenu.dismiss(); else if (free) window.openMainMenu()
+        onStep: (by) => { if (settingsDialog.visible) settingsDialog.step(by); else if (free && window.browsing) window.pageItem.step(by) }
+        onStart: if (free && window.browsing) window.pageItem.start()
+        onOption: if (free && window.browsing && window.page === "library") window.pageItem.options()
+        onFavorite: if (free && window.browsing && window.page === "library") window.pageItem.toggleFavorite()
+    }
+    Binding { target: window.backend; property: "uiMode"; value: !(window.backend.hasGame && view.activeFocus) }
+    readonly property var openPopups: [settingsDialog, mainMenu, gameMenu, creditsDialog, aboutDialog, controlsDialog, foldersDialog,
+                                         errorDialog, cheatsDialog, modsDialog, achievementsDialog, shotViewer, libraryMenu].filter(p => p.visible === true)
+    readonly property int activePopups: openPopups.length
+    readonly property var libraryMenu: libraryLoader.item ? libraryLoader.item.contextMenu : ({ visible: false })
+    function openMainMenu() { mainMenu.popup(topBar, 8, topBar.height + 2) }
+
+    Menu {
+        id: mainMenu
+        objectName: "mainMenu"
+        onOpened: if (navigator.padUsed) navigator.press(Qt.Key_Down)  // (a gamepad starts on the first entry)
+        onClosed: window.refocus()
+        Menu {
+            title: qsTr("File")
+            MenuItem { text: qsTr("Open"); keys: "Ctrl+O"; onTriggered: openDialog.open() }
+            MenuItem { text: qsTr("Back to the library"); keys: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onTriggered: backend.closeGame() }
+            MenuSeparator {}
+            MenuItem { text: qsTr("Add a game folder"); enabled: window.library !== null; onTriggered: folderDialog.open() }
+            MenuItem { text: qsTr("Game folders"); enabled: window.library !== null; onTriggered: foldersDialog.open() }
+            MenuItem { text: qsTr("Rescan the library"); enabled: window.library !== null && !window.library.scanning; onTriggered: window.library.rescan() }
+            MenuSeparator {}
+            MenuItem { text: qsTr("Save screenshot"); keys: "F12"; enabled: backend.hasGame; onTriggered: backend.screenshot() }
+            MenuItem { text: qsTr("Settings"); keys: "Ctrl+,"; onTriggered: settingsDialog.open() }
+            MenuSeparator {}
+            MenuItem { text: qsTr("Quit"); keys: "Ctrl+Q"; onTriggered: Qt.quit() }
+        }
+        Menu {
+            title: qsTr("Emulation")
+            MenuItem { text: backend.paused ? qsTr("Resume") : qsTr("Pause"); keys: "P"; enabled: backend.hasGame; onTriggered: backend.paused = !backend.paused }
+            MenuItem { text: qsTr("Reset"); keys: "R"; enabled: backend.hasGame; onTriggered: backend.reset() }
+            MenuItem { text: qsTr("Fast-forward (hold)"); keys: "Tab"; enabled: false }
+            MenuSeparator {}
+            MenuItem { text: qsTr("Save state"); keys: "F5"; enabled: backend.hasGame; onTriggered: backend.saveState() }
+            MenuItem { text: qsTr("Load state"); keys: "F8"; enabled: backend.hasGame; onTriggered: backend.loadState() }
+            MenuSeparator {}
+            MenuItem { text: qsTr("Start a recording"); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: backend.recordMovie() }
+            MenuItem { text: qsTr("Play a recording"); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: movieDialog.open() }
+            MenuItem {
+                text: backend.movieMode === 2 ? qsTr("Stop the replay") : qsTr("Stop the recording")
+                enabled: backend.movieMode !== 0
+                onTriggered: backend.stopMovie()
+            }
+            MenuSeparator {}
+            MenuItem { text: qsTr("Cheats"); enabled: backend.hasGame && window.library !== null; onTriggered: cheatsDialog.open() }
+            MenuItem { text: qsTr("Mods"); enabled: backend.hasGame && window.library !== null; onTriggered: window.openMods(backend.gameHash, backend.gameName) }
+            MenuItem { text: qsTr("Achievements"); enabled: window.achievements !== null; onTriggered: achievementsDialog.open() }
+            Menu {
+                title: qsTr("State slot")
+                CheckItem { text: qsTr("Slot 1"); keys: "1"; on: backend.slot === 1; onChosen: backend.slot = 1 }
+                CheckItem { text: qsTr("Slot 2"); keys: "2"; on: backend.slot === 2; onChosen: backend.slot = 2 }
+                CheckItem { text: qsTr("Slot 3"); keys: "3"; on: backend.slot === 3; onChosen: backend.slot = 3 }
+                CheckItem { text: qsTr("Slot 4"); keys: "4"; on: backend.slot === 4; onChosen: backend.slot = 4 }
+            }
+        }
+        Menu {
+            title: qsTr("View")
+            MenuItem { text: qsTr("Fullscreen"); keys: "F11"; onTriggered: window.toggleFullscreen() }
+            CheckItem { text: qsTr("Integer scaling"); on: view.integerScale; onChosen: view.integerScale = !view.integerScale }
+            CheckItem { text: qsTr("TV pixel shape"); on: view.tvShape; onChosen: view.tvShape = !view.tvShape }
+            CheckItem { text: qsTr("Mute"); keys: "M"; on: backend.muted; onChosen: backend.muted = !backend.muted }
+            CheckItem { text: qsTr("Show the timer"); on: window.showTimer; onChosen: window.showTimer = !window.showTimer }
+        }
+        Menu {
+            title: qsTr("Help")
+            MenuItem { text: qsTr("Controls"); onTriggered: controlsDialog.open() }
+            MenuItem { text: qsTr("Credits"); onTriggered: creditsDialog.open() }
+            MenuItem { text: qsTr("About Nukora"); onTriggered: aboutDialog.open() }
+        }
+    }
+
 
     EmulatorView {
         id: view
         objectName: "view"
         anchors.fill: parent
+        anchors.topMargin: topBar.visible ? topBar.height : 0
         backend: window.backend
         focus: true
         visible: window.backend.hasGame || window.games === null
@@ -244,22 +262,21 @@ ApplicationWindow {
             visible: window.backend.hasGame && (window.showTimer || window.backend.movieMode !== 0)
             width: timerRow.implicitWidth + 16
             height: timerRow.implicitHeight + 8
-            radius: 4
-            color: "#a0000000"
+            radius: Theme.radiusInput
+            color: "#c0151116"
             Row {
                 id: timerRow
                 anchors.centerIn: parent
                 spacing: 8
                 Label {
                     visible: window.backend.movieMode !== 0
-                    color: window.backend.movieMode === 1 ? "#ff5050" : "#60c0ff"
-                    font.bold: true
+                    color: window.backend.movieMode === 1 ? Theme.danger : Theme.brandAccent
+                    font.weight: Font.DemiBold
                     text: window.backend.movieMode === 1 ? qsTr("\u25CF REC")
                                                          : qsTr("\u25B6 REPLAY")
                 }
                 Label {
-                    color: "white"
-                    font.family: Qt.platform.os === "windows" ? "Consolas" : "monospace"
+                    font.family: Theme.monoFont
                     font.pixelSize: 16
                     text: window.backend.runTime + (window.backend.movieMode === 2 ? " / " + window.backend.movieLength : "")
                 }
@@ -270,54 +287,106 @@ ApplicationWindow {
             anchors.centerIn: parent
             visible: !window.backend.hasGame
             horizontalAlignment: Text.AlignHCenter
-            color: "#9a9a9a"
-            font.pixelSize: 18
+            color: Theme.textSecondary
+            font.pixelSize: Theme.title
             text: qsTr("Open a game with Ctrl+O,\nor drop one on this window.")
         }
     }
 
-    Loader {
-        id: libraryLoader
+    // ---- the pages ----
+    component PageLoader: Loader {
+        property string name
         anchors.fill: parent
-        active: window.games !== null && window.library !== null
-        visible: active && !window.backend.hasGame
-        sourceComponent: ColumnLayout {  // Library | Screenshots
-            property alias page: libPage
-            spacing: 0
-            TabBar {
-                id: pages
-                objectName: "pageTabs"
-                Layout.fillWidth: true
-                visible: window.screenshots !== null
-                TabButton { text: qsTr("Library") }
-                TabButton { text: qsTr("Screenshots") }
+        anchors.topMargin: topBar.height
+        anchors.bottomMargin: hints.visible ? hints.height : 0
+        visible: window.browsing && window.page === name
+        enabled: visible
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.normal; easing.type: Theme.easing } }
+    }
+    PageLoader {
+        id: homeLoader
+        name: "home"
+        active: window.browsing && (window.page === "home" || item !== null)  // (gone while a game runs)
+        sourceComponent: HomePage {
+            objectName: "homePage"
+            games: window.games
+            property bool restored: false  // (a list starts at 0, which is not the user's choice)
+            Component.onCompleted: {
+                if (window.settings) currentIndex = Math.max(0, Math.min(Consoles.list.length - 1, window.settings.intValue("home/console", 0)))
+                restored = true
             }
-            StackLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                currentIndex: pages.currentIndex
-                LibraryPage {
-                    id: libPage
-                    games: window.games
-                    library: window.library
-                    metadata: window.metadata
-                    onPlay: (path) => window.backend.openFile(path)
-                    onAddFolderRequested: folderDialog.open()
-                    onManageFoldersRequested: foldersDialog.open()
-                    onModsRequested: (hash, title) => window.openMods(hash, title)
-                    onAchievementsRequested: (hash, title) => window.openAchievements(hash, title)
-                    function focusSearchTab() { pages.currentIndex = 0; focusSearch() }
-                }
-                Loader {
-                    active: window.screenshots !== null
-                    sourceComponent: ScreenshotsPage { shots: window.screenshots }
-                }
-            }
+            onOpened: (id) => window.openConsole(id)
+            onPlay: (path) => window.backend.openFile(path)
+            onAddFolderRequested: folderDialog.open()
+            onCurrentIndexChanged: if (restored && window.settings) window.settings.setValue("home/console", currentIndex)
         }
     }
-    // The library page's functions, or harmless stand-ins without a library.
-    readonly property var libraryPage: libraryLoader.item ? libraryLoader.item.page
-        : ({ visible: false, focusList: function() {}, focusSearch: function() {}, focusSearchTab: function() {} })
+    PageLoader {
+        id: libraryLoader
+        name: "library"
+        active: window.games !== null && window.library !== null
+        sourceComponent: LibraryPage {
+            objectName: "libraryPage"
+            games: window.games
+            library: window.library
+            metadata: window.metadata
+            shots: window.screenshots
+            gridView: window.settings ? window.settings.boolValue("library/grid", true) : true
+            onGridViewChanged: if (window.settings) window.settings.setValue("library/grid", gridView)
+            onPlay: (path) => window.backend.openFile(path)
+            onAddFolderRequested: folderDialog.open()
+            onManageFoldersRequested: foldersDialog.open()
+            onModsRequested: (hash, title) => window.openMods(hash, title)
+            onAchievementsRequested: (hash, title) => window.openAchievements(hash, title)
+            onScreenshotRequested: (shot) => shotViewer.show(shot)
+        }
+    }
+    PageLoader {
+        id: shotsLoader
+        name: "screenshots"
+        active: window.screenshots !== null && window.browsing && window.page === "screenshots"
+        sourceComponent: ScreenshotsPage {
+            objectName: "screenshotsPage"
+            shots: window.screenshots
+            onScreenshotRequested: (shot) => shotViewer.show(shot)
+        }
+    }
+
+    TopBar {
+        id: topBar
+        objectName: "topBar"
+        width: parent.width
+        visible: !(window.fullscreen && window.backend.hasGame)
+        backend: window.backend
+        page: window.page
+        hasLibrary: window.games !== null && window.library !== null
+        hasScreenshots: window.screenshots !== null
+        fullscreen: window.fullscreen
+        onMenuRequested: window.openMainMenu()
+        onPageRequested: (page) => window.showPage(page)
+        onGameMenuRequested: gameMenu.open()
+        onLeaveRequested: window.leaveGame()
+        onSettingsRequested: settingsDialog.open()
+        onFullscreenRequested: window.toggleFullscreen()
+    }
+    HintBar {
+        id: hints
+        width: parent.width
+        anchors.bottom: parent.bottom
+        visible: window.browsing && navigator.padUsed
+        hints: {
+            const list = [{ button: "south", text: qsTr("Select") }]
+            if (window.page !== "home") list.push({ button: "east", text: qsTr("Back") })
+            if (window.page === "library") {
+                list.push({ button: "west", text: qsTr("Favorite") }, { button: "north", text: qsTr("Options") },
+                          { button: "Start", text: qsTr("Play") })
+            } else if (window.page === "home" && window.browsing && window.games.lastGame.hash) list.push({ button: "Start", text: qsTr("Continue") })
+            if (window.page !== "screenshots") list.push({ button: "L  R", text: qsTr("Console") })
+            list.push({ button: "Select", text: qsTr("Menu") })
+            return list
+        }
+    }
 
     Connections {
         target: window.backend
@@ -347,7 +416,6 @@ ApplicationWindow {
         function onViewChanged() {
             if (!window.settings) return
             window.settings.setValue("library/sort", window.games.sortKey)
-            window.settings.setValue("library/favoritesOnly", window.games.favoritesOnly)
             window.settings.setValue("library/showHidden", window.games.showHidden)
         }
     }
@@ -369,21 +437,26 @@ ApplicationWindow {
         id: toastBox
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 16
-        width: toastLabel.implicitWidth + 24
-        height: toastLabel.implicitHeight + 12
-        radius: 6
-        color: "#d0202020"
+        anchors.bottomMargin: hints.visible ? hints.height + 16 : 16
+        width: Math.min(toastLabel.implicitWidth + 32, parent.width - 32)
+        height: toastLabel.implicitHeight + 18
+        radius: Theme.radiusButton
+        color: Theme.elevated
+        border.color: Theme.border
+        z: 5
         opacity: 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-        Label { id: toastLabel; anchors.centerIn: parent; color: "white" }
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+        Label { id: toastLabel; anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 24); elide: Text.ElideRight; font.pixelSize: Theme.small; font.weight: Font.Medium }
         Timer { id: toastTimer; interval: 2000; onTriggered: toastBox.opacity = 0 }
     }
 
     Connections {
         target: window.backend
-        function onMessage(text) { window.toast(text) }
+        function onMessage(text) {  // (not the pausing that the game's menu does itself)
+            if (!(gameMenu.quiet && /^(Paused|Resumed|Slot \d)$/.test(text))) window.toast(text)
+        }
+        function onMenuWanted() { if (view.activeFocus && window.backend.hasGame) gameMenu.open() }
         function onError(text) { errorDialog.text = text; errorDialog.open() }
     }
 
@@ -412,8 +485,8 @@ ApplicationWindow {
         metadata: window.metadata
         achievements: window.achievements
         anchors.centerIn: parent
-        width: Math.min(window.width - 40, 640)
-        height: Math.min(window.height - 40, 600)
+        width: Math.min(window.width - 40, 900)
+        height: Math.min(window.height - 40, 640)
         onClosed: window.refocus()
     }
 
@@ -459,6 +532,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             width: Math.min(window.width - 40, 620)
             height: Math.min(window.height - 40, 560)
+            onSignInRequested: settingsDialog.openPage(5)
             onClosed: window.refocus()
         }
     }
@@ -495,7 +569,6 @@ ApplicationWindow {
         anchors.centerIn: parent
         modal: true
         width: Math.min(window.width - 40, 560)
-        standardButtons: Dialog.Close
         onClosed: window.refocus()
         ColumnLayout {
             anchors.fill: parent
@@ -510,23 +583,29 @@ ApplicationWindow {
                         text: window.library.displayPath(parent.modelData)
                         elide: Text.ElideMiddle
                     }
-                    Button { text: qsTr("Remove"); onClicked: window.library.removeFolder(parent.modelData) }
+                    ToolButton { icon.name: "trash-2"; onClicked: window.library.removeFolder(parent.modelData) }
                 }
             }
             Label {
                 visible: !window.library || window.library.folders.length === 0
-                opacity: 0.6
+                color: Theme.textSecondary
                 text: qsTr("No folders yet")
             }
-            Button { text: qsTr("Add a folder..."); onClicked: folderDialog.open() }
+            Button { icon.name: "plus"; text: qsTr("Add a folder"); onClicked: folderDialog.open() }
         }
     }
 
-    MessageDialog {
+    Dialog {
         id: errorDialog
-        title: "Nukora"
-        buttons: MessageDialog.Ok
-        onAccepted: window.refocus()
+        objectName: "errorDialog"
+        property alias text: errorText.text
+        title: qsTr("Something went wrong")
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(window.width - 40, 440)
+        standardButtons: Dialog.Ok
+        onClosed: window.refocus()
+        Label { id: errorText; width: parent.width; wrapMode: Text.WordWrap; color: Theme.textSecondary }
     }
 
     Dialog {
@@ -534,12 +613,11 @@ ApplicationWindow {
         title: qsTr("Controls")
         anchors.centerIn: parent
         modal: true
-        standardButtons: Dialog.Close
         onClosed: window.refocus()
         Grid {
             columns: 3
-            columnSpacing: 24
-            rowSpacing: 6
+            columnSpacing: Theme.spaceXl
+            rowSpacing: Theme.spaceS
             Repeater {
                 model: [
                     qsTr("Button"), qsTr("Keyboard"), qsTr("Gamepad"),
@@ -550,11 +628,35 @@ ApplicationWindow {
                     qsTr("Y (SNES; NES: B)"), "C", qsTr("West (X on Xbox)"),
                     qsTr("L, R (SNES)"), "Q, E", qsTr("Shoulder buttons"),
                     qsTr("Start"), qsTr("Enter"), qsTr("Start"),
-                    qsTr("Select"), qsTr("Right Shift"), qsTr("Back")
+                    qsTr("Select"), qsTr("Right Shift"), qsTr("Back"),
+                    qsTr("Game menu"), "Esc", qsTr("Guide, or both sticks pressed")
                 ]
-                Label { text: modelData; font.bold: index < 3 }
+                Label { text: modelData; font.weight: index < 3 ? Font.DemiBold : Font.Normal; color: index % 3 === 0 || index < 3 ? Theme.text : Theme.textSecondary }
             }
         }
+    }
+
+    ScreenshotViewer {
+        id: shotViewer
+        objectName: "screenshotViewer"
+        shots: window.screenshots
+        onClosed: window.refocus()
+    }
+
+    GameMenu {
+        id: gameMenu
+        objectName: "pauseMenu"
+        backend: window.backend
+        hasLibrary: window.games !== null && window.library !== null
+        hasAchievements: window.achievements !== null
+        fullscreen: window.fullscreen
+        onClosed: if (!leaving) window.refocus(); else window.resumeLater = !wasPaused
+        onCheatsRequested: cheatsDialog.open()
+        onModsRequested: window.openMods(window.backend.gameHash, window.backend.gameName)
+        onAchievementsRequested: achievementsDialog.open()
+        onSettingsRequested: settingsDialog.open()
+        onFullscreenRequested: window.toggleFullscreen()
+        onLeaveRequested: window.leaveGame()
     }
 
     CreditsDialog {
@@ -570,9 +672,10 @@ ApplicationWindow {
         title: qsTr("About Nukora")
         anchors.centerIn: parent
         modal: true
-        standardButtons: Dialog.Close
         onClosed: window.refocus()
         Label {
+            lineHeight: 1.2
+            color: Theme.textSecondary
             text: qsTr("Nukora - an accuracy-first emulator for Nintendo consoles.\n" +
                        "Licensed under the Mozilla Public License 2.0.\n\n" +
                        "Thank you for being part of Nukora! 🩷")

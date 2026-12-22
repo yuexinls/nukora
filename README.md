@@ -43,10 +43,12 @@ the first time: just choose *More info*, then *Run anyway*.
 **Linux** (and anyone who wants the newest code): build it from source, see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-1. Start Nukora and add the folders where your games are (**File > Add a game
-   folder...**).
-2. Double-click a game to play. **Ctrl+L** brings you back to the library.
-3. Change the picture, sound, and controls in **File > Settings...**.
+1. Start Nukora and add the folders where your games are (**Add a folder** on
+   the first screen or **Folders** in the library)
+2. Pick a console then a game, click it to open its page, or double click it to
+   play it right away. **Ctrl+L** brings you back to the library.
+3. Change the picture, sound, and controls in the settings (the gear at the top
+   right or **Ctrl+,**)
 
 ### Games that need a firmware file
 
@@ -98,9 +100,10 @@ to the new place the first time you start it, so you can keep everything.
 | Save / load state | F5 / F8 (slots 1-4: keys 1-4) | |
 | Fast-forward | Hold Tab | |
 | Fullscreen / screenshot | F11 / F12 | |
-| Leave fullscreen / quit | Esc / Ctrl+Q | |
+| Game menu | Esc | Guide, or press both sticks |
+| Quit | Ctrl+Q | |
 
-Every key and button can be changed in **File > Settings... > Controls**.
+Every key and button can be changed in **Settings > Controls**.
 
 ## Roadmap
 

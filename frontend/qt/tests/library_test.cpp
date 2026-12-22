@@ -121,15 +121,30 @@ int main(int argc, char** argv) {
     const QString mario_hash = sha1_after_header(mario), zelda_hash = sha1_after_header(zelda);
     lib.setFavorite(zelda_hash, true);
     CHECK(model.data(model.index(0), GameListModel::TitleRole).toString() == "The Legend of Zelda");
-    model.setFavoritesOnly(true);
+    model.setCollection("favorites");
     CHECK_EQ(model.count(), 1);
-    model.setFavoritesOnly(false);
+    model.setCollection("");
 
     // Play time and last played: sessions add up; sorting by them.
     const qint64 s1 = lib.beginSession(mario_hash);
     lib.updateSession(s1, 600);
     const qint64 s2 = lib.beginSession(mario_hash);
     lib.updateSession(s2, 125);
+    // Collections, filters, counts, and a game by its hash.
+    CHECK(model.lastGame().value("hash").toString() == mario_hash);
+    CHECK(model.counts().value("recent").toInt() == 1 && model.counts().value("favorites").toInt() == 1);
+    CHECK_EQ(model.counts().value("").toInt(), model.total());
+    model.setCollection("recent");
+    CHECK(model.count() == 1 && model.indexOf(mario_hash) == 0 && model.indexOf(zelda_hash) == -1);
+    CHECK(model.game(zelda_hash).value("title").toString() == "The Legend of Zelda");  // (not shown: still found)
+    model.setFilter(GameListModel::NotPlayed);
+    CHECK_EQ(model.count(), 0);
+    model.setCollection("");
+    CHECK(model.count() == model.total() - 1 && model.indexOf(mario_hash) == -1);
+    model.setFilter(GameListModel::Everything);
+    model.setCollection("snes");
+    CHECK_EQ(model.count(), model.counts().value("snes").toInt());
+    model.setCollection("");
     const int m = find(model, "Super Mario Bros.");
     CHECK(model.data(model.index(m), GameListModel::SecondsRole).toLongLong() == 725);
     CHECK(model.data(model.index(m), GameListModel::PlayedTextRole).toString() == "12 min");

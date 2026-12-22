@@ -20,6 +20,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QSaveFile>
 #include <QThreadPool>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -93,6 +94,7 @@ void Backend::attachWindow(QQuickWindow* window) {
   if (window == window_) return;
   if (window_) disconnect(window_, nullptr, this, nullptr);
   window_ = window;
+  pointer_refresh_.reset();
   if (!window) return;
   sync_allowed_ = QQuickWindow::graphicsApi() != QSGRendererInterface::Software;
   auto read_refresh = [this] {
@@ -100,6 +102,7 @@ void Backend::attachWindow(QQuickWindow* window) {
   };
   read_refresh();
   connect(window, &QWindow::screenChanged, this, read_refresh);
+  if (sync_allowed_) pointer_refresh_ = std::make_unique<PointerRefresh>(window);  // (the software renderer has no refreshes)
   // DirectConnection: runs on the render thread, right after each present.
   connect(window, &QQuickWindow::frameSwapped, this, &Backend::onFrameSwapped, Qt::DirectConnection);
 }
@@ -575,15 +578,29 @@ void Backend::padEvent(const Event& e) {
   switch (e.type) {
     case Event::Type::PadDown:
       if (capture_role_ >= 0 && capture_pad_) {  // remapping: this button
-        if (e.button != PadButton::Unknown) bindCaptured(Key::Unknown, e.button);
+        if (e.button != PadButton::Unknown && e.button != PadButton::Guide) bindCaptured(Key::Unknown, e.button);
         break;
       }
       [[fallthrough]];
-    case Event::Type::PadUp:
-      if (window_active_) input_.pad(e.pad, e.button, e.type == Event::Type::PadDown);
+    case Event::Type::PadUp: {
+      const bool down = e.type == Event::Type::PadDown;
+      if (e.button == PadButton::LeftStick) left_click_ = down;
+      if (e.button == PadButton::RightStick) right_click_ = down;
+      if (ui_mode_) {
+        if (window_active_ || !down) emit uiPad(static_cast<int>(e.button), down);
+        if (!down) input_.pad(e.pad, e.button, false);  // (pressed in the game, let go here)
+        break;
+      }
+      if (window_active_ && down && (e.button == PadButton::Guide || (left_click_ && right_click_))) {
+        left_click_ = right_click_ = false;
+        emit menuWanted();
+        break;
+      }
+      if (window_active_) input_.pad(e.pad, e.button, down);
       break;
+    }
     case Event::Type::PadAxis:
-      if (window_active_) input_.axis(e.pad, e.axis, e.value);
+      if (window_active_ && !ui_mode_) input_.axis(e.pad, e.axis, e.value);
       break;
     case Event::Type::PadAdded:
       emit message("Gamepad " + QString::number(e.pad + 1) + " connected");
@@ -595,6 +612,14 @@ void Backend::padEvent(const Event& e) {
     default:
       break;
   }
+}
+
+void Backend::setUiMode(bool on) {
+  if (on == ui_mode_) return;
+  ui_mode_ = on;
+  input_.clear_all();
+  if (on) setFastForward(false);
+  emit uiModeChanged();
 }
 
 void Backend::closeGame() {
@@ -637,7 +662,8 @@ void Backend::takeSnapshot() {
   const QString hash = game_hash_;
   QThreadPool::globalInstance()->start([img = std::move(img), path, library, hash] {
     QDir().mkpath(QFileInfo(path).absolutePath());
-    if (!img.save(path, "PNG")) return;
+    QSaveFile file(path);  // (whole or not at all: the library may be reading the one before)
+    if (!file.open(QIODevice::WriteOnly) || !img.save(&file, "PNG") || !file.commit()) return;
     QMetaObject::invokeMethod(qApp, [library, hash] {  // (back on the interface thread)
       if (library) library->noteSnapshot(hash);
     }, Qt::QueuedConnection);

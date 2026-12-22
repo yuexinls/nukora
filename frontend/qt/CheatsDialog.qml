@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Nukora
+import NukoraStyle
 
 Dialog {
     id: dialog
@@ -19,7 +20,10 @@ Dialog {
     required property Library library
     property var cheats: []
 
-    function reload() { cheats = backend.gameHash !== "" ? library.cheats(backend.gameHash) : [] }
+    function reload() {
+        cheats = backend.gameHash !== "" ? library.cheats(backend.gameHash) : []
+        list.show(cheats.map(c => ({ id: c.id, text: c.name !== "" ? c.name + "   \u2014   " + c.code : c.code, enabled: c.enabled })))
+    }
     function add() {
         const problem = backend.checkCheat(code.text)
         if (problem !== "") { error.text = problem; return }
@@ -32,20 +36,21 @@ Dialog {
 
     title: qsTr("Cheats for %1").arg(backend.gameName)
     modal: true
-    standardButtons: Dialog.Close
-    onOpened: { reload(); error.text = ""; code.forceActiveFocus() }
+    onAboutToShow: { reload(); error.text = "" }
+    onOpened: code.forceActiveFocus()
     Connections {
         target: dialog.library
         function onCheatsChanged(hash) { if (hash === dialog.backend.gameHash) dialog.reload() }
     }
 
     contentItem: ColumnLayout {
-        spacing: 8
+        spacing: Theme.spaceM
         RowLayout {
             Layout.fillWidth: true
             TextField {
                 id: code
                 objectName: "cheatCode"
+                focus: true
                 Layout.fillWidth: true
                 placeholderText: {
                     const id = dialog.backend.systemId
@@ -61,41 +66,25 @@ Dialog {
                 placeholderText: qsTr("Name (optional)")
                 onAccepted: dialog.add()
             }
-            Button { text: qsTr("Add"); enabled: code.text.trim() !== ""; onClicked: dialog.add() }
+            Button { highlighted: true; text: qsTr("Add"); enabled: code.text.trim() !== ""; onClicked: dialog.add() }
         }
-        Label { id: error; objectName: "cheatError"; visible: text !== ""; color: "#d04040"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-        ListView {
+        Label { id: error; objectName: "cheatError"; visible: text !== ""; color: Theme.danger; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        OptionList {
+            id: list
+            objectName: "cheatList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: 260
-            clip: true
-            model: dialog.cheats
-            ScrollBar.vertical: ScrollBar {}
-            delegate: RowLayout {
-                required property var modelData
-                width: ListView.view.width
-                CheckBox {
-                    checked: modelData.enabled
-                    onToggled: dialog.library.setCheatEnabled(modelData.id, checked)
-                }
-                Label {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: modelData.name !== "" ? modelData.name + "   —   " + modelData.code : modelData.code
-                }
-                ToolButton {
-                    text: "×"
-                    onClicked: dialog.library.removeCheat(modelData.id)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: qsTr("Remove")
-                }
-            }
+            visible: dialog.cheats.length > 0
+            onToggled: (id, on) => dialog.library.setCheatEnabled(id, on)
+            onEmptied: code.forceActiveFocus()
+            actions: [{ icon: "trash-2", hint: qsTr("Remove"), run: (id) => dialog.library.removeCheat(id) }]
         }
         Label {
             visible: dialog.cheats.length === 0
-            opacity: 0.6
-            text: qsTr("No cheats yet")
+            Layout.fillHeight: true
+            Layout.alignment: Qt.AlignTop
+            color: Theme.textSecondary; text: qsTr("No cheats yet")
         }
     }
 }

@@ -11,6 +11,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import Nukora
+import NukoraStyle
 
 Dialog {
     id: dialog
@@ -23,44 +24,40 @@ Dialog {
     readonly property bool running: hash !== "" && hash === backend.gameHash
     property bool changed: false
 
-    function reload() { mods = hash !== "" ? library.mods(hash) : [] }
+    function reload() {
+        mods = hash !== "" ? library.mods(hash) : []
+        list.show(mods.map(m => ({ id: m.id, text: m.name, enabled: m.enabled })))
+    }
 
     title: qsTr("Mods for %1").arg(gameTitle)
     modal: true
-    standardButtons: Dialog.Close
-    onOpened: { reload(); error.text = ""; changed = false }
+    onAboutToShow: { reload(); error.text = ""; changed = false }
     Connections {
         target: dialog.library
         function onModsChanged(hash) { if (hash === dialog.hash) { dialog.reload(); dialog.changed = true } }
     }
 
     contentItem: ColumnLayout {
-        spacing: 8
-        ListView {
+        spacing: Theme.spaceM
+        OptionList {
+            id: list
+            objectName: "modList"
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: 220
-            clip: true
-            model: dialog.mods
-            ScrollBar.vertical: ScrollBar {}
-            delegate: RowLayout {
-                required property var modelData
-                required property int index
-                width: ListView.view.width
-                CheckBox {
-                    checked: modelData.enabled
-                    onToggled: dialog.library.setModEnabled(modelData.id, checked)
-                }
-                Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: modelData.name }
-                ToolButton { text: "↑"; enabled: index > 0; onClicked: dialog.library.moveMod(modelData.id, -1) }
-                ToolButton { text: "↓"; enabled: index < dialog.mods.length - 1; onClicked: dialog.library.moveMod(modelData.id, 1) }
-                ToolButton { text: "×"; onClicked: dialog.library.removeMod(modelData.id) }
-            }
+            visible: dialog.mods.length > 0
+            onToggled: (id, on) => dialog.library.setModEnabled(id, on)
+            onEmptied: addButton.forceActiveFocus(Qt.TabFocusReason)
+            actions: [
+                { icon: "arrow-up", hint: qsTr("Apply it earlier"), enabled: (row) => row > 0, run: (id) => dialog.library.moveMod(id, -1) },
+                { icon: "arrow-down", hint: qsTr("Apply it later"), enabled: (row) => row < dialog.mods.length - 1, run: (id) => dialog.library.moveMod(id, 1) },
+                { icon: "trash-2", hint: qsTr("Remove"), run: (id) => dialog.library.removeMod(id) }
+            ]
         }
-        Label { visible: dialog.mods.length === 0; opacity: 0.6; text: qsTr("No mods yet") }
-        Label { id: error; visible: text !== ""; color: "#d04040"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+        Label { visible: dialog.mods.length === 0; Layout.fillHeight: true; Layout.alignment: Qt.AlignTop; color: Theme.textSecondary; text: qsTr("No mods yet") }
+        Label { id: error; visible: text !== ""; color: Theme.danger; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         RowLayout {
-            Button { text: qsTr("Add a patch..."); onClicked: patchDialog.open() }
+            Button { id: addButton; focus: true; icon.name: "plus"; text: qsTr("Add a patch"); onClicked: patchDialog.open() }
             Item { Layout.fillWidth: true }
             Button {
                 visible: dialog.running && dialog.changed

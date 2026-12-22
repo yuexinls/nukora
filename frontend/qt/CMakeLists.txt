@@ -39,8 +39,29 @@ if(MSVC)
 endif()
 set_target_properties(rcheevos PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
+# The look (style/): colours, type and every control, as the Qt Quick Controls
+# style "NukoraStyle" (see ui_setup.cpp), with its fonts and icons.
+file(GLOB NUKORA_STYLE_ASSETS CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} style/icons/*.svg style/fonts/*.ttf)
+file(GLOB NUKORA_STYLE_QML CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} style/*.qml)
+set_source_files_properties(style/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+foreach(_file IN LISTS NUKORA_STYLE_QML NUKORA_STYLE_ASSETS)  # (style/Button.qml is NukoraStyle/Button.qml)
+  string(REGEX REPLACE "^style/" "" _alias ${_file})
+  set_source_files_properties(${_file} PROPERTIES QT_RESOURCE_ALIAS ${_alias})
+endforeach()
+qt_add_library(nukora_qt_style STATIC)
+qt_add_qml_module(nukora_qt_style
+  URI NukoraStyle
+  VERSION 1.0
+  RESOURCE_PREFIX /qt/qml
+  OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NukoraStyle
+  NO_CACHEGEN
+  RESOURCES ${NUKORA_STYLE_ASSETS}
+  QML_FILES ${NUKORA_STYLE_QML})
+target_link_libraries(nukora_qt_style PUBLIC Qt6::Quick Qt6::QuickControls2 Qt6::Svg)
+
 # The QML module "Nukora" (Main.qml, Backend, EmulatorView) as a static library,
 # shared by the program and its test.
+set_source_files_properties(Consoles.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_library(nukora_qt_ui STATIC)
 qt_add_qml_module(nukora_qt_ui
   URI Nukora
@@ -49,13 +70,22 @@ qt_add_qml_module(nukora_qt_ui
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nukora
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
   RESOURCES icons/nukora.png art/nes-controller.svg art/snes-controller.svg art/gameboy.svg
-  QML_FILES Main.qml LibraryPage.qml SettingsDialog.qml ControllerMap.qml AchievementCard.qml ScreenshotsPage.qml CreditsDialog.qml CheatsDialog.qml ModsDialog.qml AchievementsDialog.qml
+            art/consoles/nes.png art/consoles/snes.png art/consoles/gb.png
+            art/consoles/gbc.png art/consoles/gba.png art/consoles/n64.png
+            art/consoles/nes-small.png art/consoles/snes-small.png art/consoles/gb-small.png
+            art/consoles/gbc-small.png art/consoles/gba-small.png art/consoles/n64-small.png
+  QML_FILES Main.qml TopBar.qml HomePage.qml LibraryPage.qml GameDetails.qml GameCover.qml GameMouse.qml GameMenu.qml
+            Consoles.qml ConsoleArt.qml HintBar.qml PadGlyph.qml ScreenshotsPage.qml ScreenshotViewer.qml
+            SettingsDialog.qml SettingRow.qml OptionList.qml ControllerMap.qml AchievementCard.qml CreditsDialog.qml CheatsDialog.qml
+            ModsDialog.qml AchievementsDialog.qml
   SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
           metadata.h metadata.cpp achievements.h achievements.cpp
-          screenshots.h screenshots.cpp network.h network.cpp log_file.h log_file.cpp)
+          screenshots.h screenshots.cpp network.h network.cpp log_file.h log_file.cpp
+          pointer_refresh.h pointer_refresh.cpp
+          ui_navigator.h ui_navigator.cpp ui_setup.h ui_setup.cpp)
 target_include_directories(nukora_qt_ui PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(nukora_qt_ui PUBLIC nukora_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network Qt6::Svg rcheevos)
+target_link_libraries(nukora_qt_ui PUBLIC nukora_qt_style nukora_sdl_io frontend_lib nes_core Qt6::Quick Qt6::QuickControls2 Qt6::Sql Qt6::Network Qt6::Svg rcheevos)
 
 qt_add_executable(nukora_qt main.cpp)
 if(WIN32)
@@ -69,7 +99,7 @@ if(WIN32)
   target_sources(nukora_qt PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/nukora.rc)
 endif()
 set_target_properties(nukora_qt PROPERTIES OUTPUT_NAME nukora-qt WIN32_EXECUTABLE TRUE MACOSX_BUNDLE TRUE)
-target_link_libraries(nukora_qt PRIVATE nukora_qt_ui nukora_qt_uiplugin)
+target_link_libraries(nukora_qt PRIVATE nukora_qt_ui nukora_qt_uiplugin nukora_qt_styleplugin)
 
 # Headless test of the whole window (offscreen platform, software renderer).
 if(NUKORA_BUILD_TESTS)
@@ -77,7 +107,7 @@ if(NUKORA_BUILD_TESTS)
 endif()
 if(NUKORA_BUILD_TESTS AND TARGET Qt6::Test)
   qt_add_executable(qt_shell_test tests/qt_shell_test.cpp)
-  target_link_libraries(qt_shell_test PRIVATE nukora_qt_ui nukora_qt_uiplugin Qt6::Test)
+  target_link_libraries(qt_shell_test PRIVATE nukora_qt_ui nukora_qt_uiplugin nukora_qt_styleplugin Qt6::Test)
   # qt_add_executable makes a GUI program (no console) on Windows and a bundle on
   # macOS by default; a test wants a plain console program that ctest can find.
   # Its own folder: nukora-qt's folder holds windeployqt's trimmed copy of Qt (only

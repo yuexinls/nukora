@@ -9,6 +9,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import NukoraStyle
 
 Item {
     id: card
@@ -46,12 +47,12 @@ Item {
         x: 40
         opacity: 0
         visible: opacity > 0
-        radius: 8
-        color: "#e81c1e26"
-        border.color: "#d8b450"
+        radius: Theme.radiusCard
+        color: Theme.elevated
+        border.color: Theme.brand
         border.width: 1
-        Behavior on opacity { NumberAnimation { duration: 300 } }
-        Behavior on x { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+        Behavior on x { NumberAnimation { duration: Theme.slow; easing.type: Theme.easing } }
 
         RowLayout {
             id: row
@@ -68,35 +69,35 @@ Item {
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
                 }
-                Label {  // no badge (offline): a star
+                Icon {  // no badge (offline)
                     anchors.centerIn: parent
                     visible: badge.status !== Image.Ready
-                    text: "★"
-                    color: "#d8b450"
-                    font.pixelSize: 40
+                    icon: "trophy"
+                    size: 36
+                    color: Theme.brand
                 }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
-                Label { text: qsTr("Achievement unlocked"); color: "#d8b450"; font.pixelSize: 11 }
+                Label { text: qsTr("Achievement unlocked"); color: Theme.brandHighlight; font.pixelSize: Theme.caption; font.weight: Font.Medium }
                 Label {
                     Layout.fillWidth: true
                     text: card.current.title || ""
-                    color: "white"
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     font.pixelSize: 15
                     elide: Text.ElideRight
                 }
                 Label {
                     Layout.fillWidth: true
                     text: card.current.description || ""
-                    color: "#d0d0d0"
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.small
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
                 }
-                Label { text: qsTr("%1 points").arg(card.current.points || 0); color: "#a0a0a0"; font.pixelSize: 11 }
+                Label { text: qsTr("%1 points").arg(card.current.points || 0); color: Theme.textSecondary; font.pixelSize: Theme.caption }
             }
         }
     }

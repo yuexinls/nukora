@@ -37,12 +37,15 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include "frontend/qt/settings.h"
+#include "frontend/qt/ui_navigator.h"
+#include "frontend/qt/ui_setup.h"
 #include "nes/core/nes.h"
 #include "snes/core/snes_console.h"
 #include "snes/tests/snes_rom_builder.h"
 #include "frontend/qt/qt_keys.h"
 
-Q_IMPORT_QML_PLUGIN(NukoraPlugin)  // the static QML module "Nukora"
+Q_IMPORT_QML_PLUGIN(NukoraPlugin)  // the static QML modules "Nukora"
+Q_IMPORT_QML_PLUGIN(NukoraStylePlugin)  // and "NukoraStyle"
 
 using namespace emu::frontend;
 using emu::CoreRegistry;
@@ -216,11 +219,16 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   CHECK(QTest::qWaitForWindowExposed(window));
   window->requestActivate();
   CHECK(QTest::qWaitForWindowActive(window));
-  CHECK(window->title() == "Nukora - Library");
-  auto* list = window->findChild<QQuickItem*>("gameList");
+  // The first screen: the consoles, those in development among them.
+  CHECK(window->title() == "Nukora");
+  auto* home = window->findChild<QQuickItem*>("consoleCarousel");
+  auto* list = window->findChild<QQuickItem*>("gameGrid");
   auto* view = window->findChild<EmulatorView*>("view");
-  CHECK(list && view && list->isVisible() && !view->isVisible());
-  if (!list || !view) return;
+  auto* page = window->findChild<QQuickItem*>("libraryPage");
+  CHECK(home && list && view && page && home->isVisible() && !list->isVisible() && !view->isVisible());
+  if (!home || !list || !view || !page) return;
+  CHECK(home->property("count").toInt() == 6 && home->hasActiveFocus());
+  CHECK(home->property("currentIndex").toInt() == 0);
 
   library.addFolder(games_dir);
   library.waitForScan();
@@ -230,11 +238,203 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_1);  // the game's keys mean nothing in the library
   CHECK(backend.slot() == 1);
 
+  // Keys: Left at the first console stays; Right and Left choose; Enter on one in development does nothing.
+  QTest::keyClick(window, Qt::Key_Left);
+  CHECK(home->property("currentIndex").toInt() == 0);
+  for (int i = 0; i < 4; ++i) QTest::keyClick(window, Qt::Key_Right);
+  CHECK(home->property("currentIndex").toInt() == 4);
+  CHECK(settings.intValue("home/console", 0) == 4);
+  QTest::keyClick(window, Qt::Key_Return);
+  CHECK(home->isVisible() && window->title() == "Nukora");
+  home->setProperty("currentIndex", 1);
+  QTest::keyClick(window, Qt::Key_Return);  // the Super Nintendo: its library, empty
+  CHECK(wait_for([&] { return list->isVisible(); }));
+  CHECK(window->title() == "Nukora - Library" && games.collection() == "snes" && games.count() == 0 && games.total() == 1);
+  QTest::keyClick(window, Qt::Key_Escape);  // back to the consoles
+  CHECK(wait_for([&] { return home->isVisible() && home->hasActiveFocus(); }));
+  QTest::keyClick(window, Qt::Key_Left);
+  QTest::keyClick(window, Qt::Key_Return);  // the NES: one game
+  CHECK(wait_for([&] { return list->isVisible() && list->hasActiveFocus(); }));
+  CHECK(games.collection() == "nes" && games.count() == 1);
+  CHECK(games.counts().value("nes").toInt() == 1 && games.counts().value("recent").toInt() == 0);
+
+  // A gamepad does the same: East back, South opens the console, the game's page, and plays.
+  auto press = [&](PadButton button) {
+    Event e;
+    e.pad = 0;
+    e.button = button;
+    e.type = Event::Type::PadDown;
+    backend.padEvent(e);
+    e.type = Event::Type::PadUp;
+    backend.padEvent(e);
+    QTest::qWait(20);
+  };
+  auto focus = [&] { return window->activeFocusItem() ? window->activeFocusItem()->objectName() : QString(); };
+  auto* navigator = window->findChild<UiNavigator*>("navigator");
+  CHECK(navigator && backend.uiMode() && !navigator->padUsed());
+  press(PadButton::East);
+  CHECK(home->isVisible() && navigator && navigator->padUsed());
+  press(PadButton::South);
+  CHECK(list->isVisible() && !page->property("showsGame").toBool());
+  press(PadButton::DpadLeft);  // out of the grid at its edge: to the sidebar
+  CHECK(!list->hasActiveFocus());
+  press(PadButton::DpadRight);
+  press(PadButton::West);  // a favorite, and not
+  CHECK(games.counts().value("favorites").toInt() == 1);
+  press(PadButton::West);
+  CHECK(games.counts().value("favorites").toInt() == 0);
+  press(PadButton::RightShoulder);  // the next console
+  CHECK(games.collection() == "snes");
+  press(PadButton::LeftShoulder);
+  CHECK(games.collection() == "nes");
+  press(PadButton::South);
+  CHECK(page->property("showsGame").toBool() && focus() == "playButton");
+  press(PadButton::DpadRight);
+  CHECK(focus() == "favoriteButton");
+  press(PadButton::East);
+  CHECK(!page->property("showsGame").toBool() && list->hasActiveFocus());
+  {  // Nukora's menu: Select opens and closes it, the first entry ready; a dialog opened from it gets the gamepad
+    auto* menu = window->findChild<QObject*>("mainMenu");
+    auto* dialog = window->findChild<QObject*>("achievementsDialog");
+    auto shown = [](QObject* o) { return o && o->property("visible").toBool(); };
+    press(PadButton::Back);
+    CHECK(wait_for([&] { return menu && menu->property("opened").toBool() && menu->property("currentIndex").toInt() == 0; }));
+    press(PadButton::Back);
+    CHECK(wait_for([&] { return !shown(menu) && list->hasActiveFocus(); }));
+    press(PadButton::Back);
+    CHECK(wait_for([&] { return menu->property("opened").toBool() && menu->property("currentIndex").toInt() == 0; }));
+    press(PadButton::DpadDown);   // Emulation
+    press(PadButton::DpadRight);  // its entries, from the first one that can be used: Achievements
+    QTest::qWait(250);
+    press(PadButton::South);
+    CHECK(wait_for([&] { return shown(dialog) && !shown(menu); }));
+    QTest::qWait(400);
+    auto* hint = window->findChild<QObject*>("achievementsHint");
+    CHECK(hint && hint->property("text").toString().startsWith("Sign in") && dialog->property("signedOut").toBool());
+    window->grabWindow().save("/tmp/ach_signed_out.png");
+    press(PadButton::DpadDown);  // stays in the dialog...
+    CHECK(!list->hasActiveFocus() && shown(dialog));
+    press(PadButton::East);  // ...and East closes it
+    CHECK(wait_for([&] { return !shown(dialog) && list->hasActiveFocus(); }));
+  }
+  {  // the drop-downs with a gamepad: South opens and it stays open; D-pad and South choose; East only closes
+    auto* sort = window->findChild<QQuickItem*>("sortChoice");
+    auto* popup = sort ? sort->property("popup").value<QObject*>() : nullptr;
+    CHECK(popup != nullptr);
+    auto open = [&] { return popup && popup->property("visible").toBool(); };
+    sort->forceActiveFocus(Qt::TabFocusReason);
+    press(PadButton::South);
+    QTest::qWait(250);
+    CHECK(open());
+    press(PadButton::DpadDown);
+    press(PadButton::South);
+    CHECK(wait_for([&] { return !open(); }));
+    CHECK(games.sortKey() == GameListModel::ByLastPlayed);
+    press(PadButton::South);
+    QTest::qWait(250);
+    CHECK(open());
+    press(PadButton::DpadDown);
+    press(PadButton::East);
+    CHECK(wait_for([&] { return !open(); }));
+    QTest::qWait(250);
+    CHECK(games.sortKey() == GameListModel::ByLastPlayed && list->isVisible() && sort->hasActiveFocus());  // (still in the library)
+    QTest::keyClick(window, Qt::Key_Return);  // the keyboard's Enter does the same
+    QTest::qWait(250);
+    CHECK(open());
+    QTest::keyClick(window, Qt::Key_Escape);
+    CHECK(wait_for([&] { return !open(); }));
+    CHECK(list->isVisible());
+    games.setSortKey(GameListModel::ByName);
+    list->forceActiveFocus();
+  }
+  {  // while the mouse moves, the window goes on presenting (variable refresh rate screens); then it rests
+    PointerRefresh refresh(window);
+    QSignalSpy frames(window, &QQuickWindow::frameSwapped);
+    QTest::mouseMove(window, QPoint(300, 300));
+    QTest::mouseMove(window, QPoint(310, 300));
+    CHECK(refresh.running());
+    QTest::qWait(300);
+    CHECK(refresh.running() && frames.count() >= 5);
+    CHECK(wait_for([&] { return !refresh.running(); }, 2000));
+  }
+  QTest::qWait(400);
+  {  // the mouse: a click opens the page, a second one at once plays
+    auto* tile = list->property("currentItem").value<QQuickItem*>();
+    CHECK(tile != nullptr);
+    const QPoint at = tile ? tile->mapToScene(QPointF(60, 60)).toPoint() : QPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    CHECK(page->property("showsGame").toBool());
+    auto* second = window->findChild<QQuickItem*>("secondClick");
+    CHECK(second && second->property("enabled").toBool() && wait_for([&] { return !second->property("enabled").toBool(); }));
+    CHECK(!backend.hasGame());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    CHECK(wait_for([&] { return backend.hasGame(); }));
+    backend.closeGame();
+    QTest::keyClick(window, Qt::Key_Escape);
+    CHECK(!page->property("showsGame").toBool());
+  }
+
   list->forceActiveFocus();
-  QTest::keyClick(window, Qt::Key_Return);  // play the selected game
+  QTest::keyClick(window, Qt::Key_Return);  // the selected game's page, its Play button focused
+  CHECK(focus() == "playButton");
+  QTest::keyClick(window, Qt::Key_Return);
   CHECK(wait_for([&] { return backend.hasGame(); }));
   CHECK(wait_for([&] { return window->title().startsWith("Nukora - Nestest (World)"); }));
   CHECK(view->isVisible() && view->hasActiveFocus());
+  {  // the bar's buttons under the mouse: lighter than the bar while it is there, never darker on the way
+    auto* button = window->findChild<QQuickItem*>("screenshotButton");
+    CHECK(button && button->isVisible());
+    const QPoint middle = button ? button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint() : QPoint();
+    const QPoint beside(middle.x() - static_cast<int>(button->width() / 2) + 4, middle.y());  // (inside it, off the icon)
+    auto light = [&] { return qGray(window->grabWindow().pixel(beside * window->effectiveDevicePixelRatio())); };
+    QTest::mouseMove(window, QPoint(middle.x(), 300));
+    QTest::qWait(300);
+    const int rest = light();
+    QTest::mouseMove(window, middle);
+    int darkest = 255;
+    for (int i = 0; i < 12; ++i) {
+      darkest = std::min(darkest, light());
+      QTest::qWait(10);
+    }
+    QTest::qWait(300);
+    CHECK(button->property("hovered").toBool());
+    CHECK(light() >= rest + 5);
+    CHECK(darkest >= rest - 1);
+    QTest::mouseMove(window, QPoint(middle.x(), 300));
+  }
+  {  // the game's menu: Esc or both sticks; the game waits; a held button of the menu is not the game's
+    auto* menu = window->findChild<QObject*>("pauseMenu");
+    CHECK(menu && !backend.uiMode());
+    press(PadButton::South);
+    CHECK(!menu->property("visible").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    CHECK(wait_for([&] { return menu->property("opened").toBool(); }));
+    CHECK(backend.paused() && backend.uiMode() && focus() == "resumeEntry");
+    press(PadButton::DpadDown);
+    press(PadButton::DpadRight);  // on "Save state": the slot
+    CHECK(backend.slot() == 2);
+    press(PadButton::DpadLeft);
+    CHECK(backend.slot() == 1);
+    QTest::qWait(200);
+    window->grabWindow().save("/tmp/game_menu.png");
+    press(PadButton::East);
+    CHECK(wait_for([&] { return !menu->property("visible").toBool() && view->hasActiveFocus(); }));
+    CHECK(!backend.paused() && !backend.uiMode());
+    Event e;
+    e.pad = 0;
+    e.type = Event::Type::PadDown;
+    e.button = PadButton::LeftStick;
+    backend.padEvent(e);
+    CHECK(!menu->property("visible").toBool());
+    e.button = PadButton::RightStick;
+    backend.padEvent(e);
+    CHECK(wait_for([&] { return menu->property("opened").toBool(); }));
+    press(PadButton::South);  // Resume
+    CHECK(wait_for([&] { return view->hasActiveFocus() && !backend.paused(); }));
+    CHECK(!backend.input().held(0, emu::Role::B));
+  }
   QTest::keyClick(window, Qt::Key_F5);
   CHECK(wait_for([&] { return QFile::exists(data + "/states/nes/Nestest (World).state1"); }));
   QTest::keyClick(window, Qt::Key_3);
@@ -301,7 +501,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   auto* settings_dialog = window->findChild<QObject*>("settingsDialog");
   CHECK(settings_dialog && wait_for([&] { return settings_dialog->property("visible").toBool(); }));
   {  // the video page: Game Boy ghosting is a choice of three, remembered
-    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 0);
+    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 1);
     auto* ghosting = window->findChild<QObject*>("gbGhosting");
     CHECK(ghosting && ghosting->property("count").toInt() == 3 && ghosting->property("currentIndex").toInt() == 0);
     backend.setGbGhosting(2);
@@ -311,7 +511,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     backend.setGbGhosting(0);
   }
   {  // the controls page draws the controller (an SVG image, loaded) and its boxes; SNES too
-    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 2);
+    if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 3);
     auto* drawing = window->findChild<QQuickItem*>("controllerDrawing");
     CHECK(drawing && wait_for([&] { return drawing->isVisible(); }));
     CHECK(wait_for([&] { return drawing->property("status").toInt() == 1; }));  // Image.Ready: the SVG plugin is there
@@ -409,7 +609,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
 
   // RetroAchievements: signing in through the settings form.
   QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
-  if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 4);
+  if (auto* tabs = window->findChild<QObject*>("settingsTabs")) tabs->setProperty("currentIndex", 5);
   auto* ra_user = window->findChild<QQuickItem*>("raUser");
   auto* ra_password = window->findChild<QQuickItem*>("raPassword");
   CHECK(ra_user && ra_password);
@@ -519,7 +719,17 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);  // back to the library
   CHECK(!backend.hasGame());
   CHECK(window->title() == "Nukora - Library");
-  CHECK(list->isVisible() && !view->isVisible());
+  CHECK(page->isVisible() && !view->isVisible());
+  {  // signed in, no game: the achievements say what to do
+    auto* dialog = window->findChild<QObject*>("achievementsDialog");
+    QMetaObject::invokeMethod(dialog, "open");
+    CHECK(wait_for([&] { return dialog->property("opened").toBool(); }));
+    CHECK(dialog->property("noGame").toBool());
+    CHECK(window->findChild<QObject*>("achievementsHint")->property("text").toString().startsWith("Start a game"));
+    window->grabWindow().save("/tmp/ach_no_game.png");
+    QMetaObject::invokeMethod(dialog, "close");
+    CHECK(wait_for([&] { return !dialog->property("visible").toBool(); }));
+  }
   CHECK(games.data(games.index(0), GameListModel::SecondsRole).toLongLong() >= 1);
   CHECK(games.data(games.index(0), GameListModel::LastPlayedTextRole).toString() == "Today");
   const QString hash = games.data(games.index(0), GameListModel::HashRole).toString();
@@ -527,9 +737,22 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   const QImage snap(library.snapshotPath(hash));  // played over snapshot_on_close_ms: a snapshot
   CHECK(snap.width() == 256 && snap.height() == 240);
 
+  {  // the console chosen on the first screen is still chosen after a game (the page was unloaded)
+    window->setProperty("page", "home");
+    window->findChild<QQuickItem*>("consoleCarousel")->setProperty("currentIndex", 3);
+    CHECK(backend.openFile(games_dir + "/Nestest (World).nes"));
+    QTest::qWait(100);
+    CHECK(!window->findChild<QQuickItem*>("consoleCarousel"));
+    backend.closeGame();
+    QTest::qWait(300);
+    auto* again = window->findChild<QQuickItem*>("consoleCarousel");
+    CHECK(again && again->property("currentIndex").toInt() == 3 && settings.intValue("home/console", 0) == 3);
+    QMetaObject::invokeMethod(window, "showPage", Q_ARG(QVariant, "library"));
+  }
+
   // Again: the game starts after a close (a new emulation thread), and the time adds up.
   const qint64 first = games.data(games.index(0), GameListModel::SecondsRole).toLongLong();
-  list->forceActiveFocus();
+  CHECK(page->property("showsGame").toBool() && focus() == "playButton");  // (where it was started from)
   QTest::keyClick(window, Qt::Key_Return);
   CHECK(wait_for([&] { return backend.hasGame() && backend.frame().serial > 10; }));
   CHECK(backend.gameHash() == hash);
@@ -565,6 +788,45 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     if (ad) QMetaObject::invokeMethod(ad, "close");
   }
 
+  {  // the mods window with a gamepad: the focus stays with the mod it changes
+    const QString second = dir.filePath("second.ips");
+    QFile f(second);
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray("PATCH\x00\x00\x10\x00\x01\x55" "EOF", 14));
+    f.close();
+    CHECK(library.addMod(hash, second).isEmpty() && library.mods(hash).size() == 2);
+    QMetaObject::invokeMethod(window, "openMods", Q_ARG(QVariant, hash), Q_ARG(QVariant, "Nestest"));
+    auto* rows = window->findChild<QQuickItem*>("modList");
+    CHECK(rows && wait_for([&] { return rows->isVisible() && rows->property("count").toInt() == 2; }));
+    QTest::qWait(300);
+    auto mod = [&](int i, const char* key) { return library.mods(hash).at(i).toMap().value(key); };
+    const QVariant first_id = mod(0, "id"), second_id = mod(1, "id");
+    auto at = [&](const QVariant& id, int column) {
+      return rows && rows->hasActiveFocus() && rows->property("focusId") == id && rows->property("focusColumn").toInt() == column;
+    };
+    press(PadButton::DpadUp);
+    press(PadButton::DpadUp);
+    CHECK(at(first_id, -1));
+    const bool on = mod(0, "enabled").toBool();
+    press(PadButton::South);
+    CHECK(mod(0, "enabled").toBool() != on && at(first_id, -1));
+    window->grabWindow().save("/tmp/mods_box.png");
+    press(PadButton::DpadRight);  // (the first one cannot go up: straight to "down")
+    CHECK(at(first_id, 1));
+    press(PadButton::South);
+    CHECK(mod(1, "id") == first_id && rows->property("focusId") == first_id && rows->hasActiveFocus());
+    press(PadButton::DpadRight);
+    press(PadButton::DpadRight);
+    CHECK(at(first_id, 2));
+    window->grabWindow().save("/tmp/mods_bin.png");
+    press(PadButton::South);  // removed: the other one's button
+    CHECK(library.mods(hash).size() == 1 && at(second_id, 2));
+    press(PadButton::South);
+    CHECK(library.mods(hash).isEmpty() && !rows->hasActiveFocus());
+    press(PadButton::East);
+    QTest::qWait(250);
+  }
+
   // The screenshots page: the F12 shot from earlier (and one more), newest first; copy; delete.
   {
     QImage other(256, 240, QImage::Format_RGB32);
@@ -572,11 +834,10 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     QDir().mkpath(data + "/screenshots/nes");
     QTest::qWait(1100);  // (a later modification time)
     CHECK(other.save(data + "/screenshots/nes/Super Mario Bros. (World)_001.png"));
-    auto* tabs = window->findChild<QObject*>("pageTabs");
-    CHECK(tabs && tabs->property("visible").toBool());
-    tabs->setProperty("currentIndex", 1);
+    window->setProperty("page", "screenshots");
     auto* grid = window->findChild<QQuickItem*>("screenshotGrid");
     CHECK(grid && wait_for([&] { return grid->isVisible() && grid->property("count").toInt() == 2; }));
+    CHECK(screenshots.ofGame(games_dir + "/Nestest (World).nes", 5).size() == 1);
     CHECK(screenshots.data(screenshots.index(0), ScreenshotModel::TitleRole).toString() == "Super Mario Bros.");
     CHECK(screenshots.data(screenshots.index(0), ScreenshotModel::SystemRole).toString() == "NES");
     CHECK(screenshots.data(screenshots.index(1), ScreenshotModel::TitleRole).toString() == "Nestest");
@@ -588,7 +849,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
     CHECK(!screenshots.remove(dir.filePath("NES games/Nestest (World).nes")));  // only screenshots
     CHECK(screenshots.remove(newest) && screenshots.count() == 1 && !QFile::exists(newest));
     QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);  // Ctrl+F: back to the library's search
-    CHECK(wait_for([&] { return tabs->property("currentIndex").toInt() == 0; }));
+    CHECK(wait_for([&] { return window->property("page").toString() == "library" && list->isVisible(); }));
     QTest::keyClick(window, Qt::Key_Escape);
   }
   // Ctrl+F, then typing filters the list.
@@ -597,6 +858,15 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   CHECK(games.search() == "zzz" && games.count() == 0);
   QTest::keyClick(window, Qt::Key_Escape);  // clears the search
   CHECK(games.search().isEmpty() && games.count() == 1);
+  {  // covers or a list, remembered
+    page->setProperty("gridView", false);
+    auto* rows = window->findChild<QQuickItem*>("gameList");
+    CHECK(rows && rows->isVisible() && !list->isVisible() && rows->property("count").toInt() == 1);
+    CHECK(!settings.boolValue("library/grid", true));
+    QTest::qWait(200);
+    window->grabWindow().save("/tmp/lib_list.png");
+    page->setProperty("gridView", true);
+  }
   games.setSortKey(GameListModel::ByTimePlayed);
   CHECK(settings.intValue("library/sort", -1) == GameListModel::ByTimePlayed);
   window->close();  // remembers the window
@@ -613,6 +883,7 @@ int main(int argc, char** argv) {
   if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
   QGuiApplication app(argc, argv);
+  set_up_ui();
   helpers();
 
   QTemporaryDir dir;

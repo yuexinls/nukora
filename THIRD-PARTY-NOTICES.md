@@ -9,6 +9,9 @@ keeps its own licence and the full texts are in the `licenses` folder.
 | [Qt](https://www.qt.io/) | 6.12.1 | LGPL v3 (`licenses/Qt-LGPL-3.0.txt`, which builds on `licenses/Qt-GPL-3.0.txt`) | the window, menus, library and network |
 | [SDL](https://www.libsdl.org/) | 2.30.9 | zlib (`licenses/SDL2-zlib.txt`) | sound and gamepads |
 | [rcheevos](https://github.com/RetroAchievements/rcheevos) | 12.5.0 | MIT (`licenses/rcheevos-MIT.txt`) | RetroAchievements |
+| [Inter](https://github.com/rsms/inter) | 4 | SIL Open Font License 1.1 (`licenses/Inter-OFL.txt`) | the interface's text |
+| [Manrope](https://github.com/googlefonts/manrope) | 4 | SIL Open Font License 1.1 (`licenses/Manrope-OFL.txt`) | the interface's headings |
+| [Lucide](https://lucide.dev/) | 1.94.0 | ISC (`licenses/Lucide-ISC.txt`) | the interface's icons |
 | Microsoft Visual C++ runtime | (from Visual Studio) | Microsoft's redistribution terms for Visual Studio | the C++ runtime (`msvcp140.dll`, `vcruntime140*.dll`) |
 
 ## Qt
