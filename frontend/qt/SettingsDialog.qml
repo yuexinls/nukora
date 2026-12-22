@@ -17,6 +17,7 @@ Dialog {
 
     required property Backend backend
     required property EmulatorView view
+    property var shell: null  // the window (showController)
     property Metadata metadata: null
     property Achievements achievements: null
 
@@ -137,6 +138,18 @@ Dialog {
                         model: [qsTr("Off"), qsTr("Light"), qsTr("Standard"), qsTr("Strong")]
                         currentIndex: dialog.view.lcdEffect
                         onActivated: (i) => dialog.view.lcdEffect = i
+                    }
+                }
+                SettingRow {
+                    visible: dialog.shell !== null
+                    name: qsTr("Show the controller")
+                    note: qsTr("A small controller over the game that shows what the first player is pressing, for videos and streams. While being in Race mode, it sits next to the game.")
+                    ComboBox {
+                        objectName: "showController"
+                        implicitWidth: 150
+                        model: [qsTr("Off"), qsTr("Xbox"), qsTr("PlayStation")]
+                        currentIndex: dialog.shell ? dialog.shell.showController : 0
+                        onActivated: (i) => dialog.shell.showController = i
                     }
                 }
                 SettingRow {

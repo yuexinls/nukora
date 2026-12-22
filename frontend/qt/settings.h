@@ -7,6 +7,7 @@
 #pragma once
 #include <QObject>
 #include <QSettings>
+#include <QJSValue>
 #include <QString>
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
@@ -31,7 +32,10 @@ class Settings : public QObject {
     const int v = settings_.value(key, fallback).toInt(&ok);
     return ok ? v : fallback;
   }
-  Q_INVOKABLE void setValue(const QString& key, const QVariant& value) { settings_.setValue(key, value); }
+  Q_INVOKABLE void setValue(const QString& key, const QVariant& value) {
+    // (A list from QML comes as a script value, which a file cannot hold.)
+    settings_.setValue(key, value.canConvert<QJSValue>() ? value.value<QJSValue>().toVariant() : value);
+  }
   Q_INVOKABLE void sync() { settings_.sync(); }
 
  private:

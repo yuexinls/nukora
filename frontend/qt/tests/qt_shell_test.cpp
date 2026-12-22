@@ -23,6 +23,7 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <filesystem>
+#include <functional>
 
 #include "common/core_registry.h"
 #include "common/tests/test_util.h"
@@ -35,6 +36,8 @@
 #include "frontend/qt/library.h"
 #include "frontend/qt/screenshots.h"
 #include <QClipboard>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QGuiApplication>
 #include "frontend/qt/settings.h"
 #include "frontend/qt/ui_navigator.h"
@@ -163,6 +166,25 @@ bool wait_for(F done, int ms = 5000) {
 
 QObject* settings_dialog_of(QQuickWindow* w) { return w->findChild<QObject*>("settingsDialog"); }
 
+// RetroAchievements' server, as far as these tests need it: it accepts one password.
+QByteArray fake_server(const QByteArray& post) {
+  const QUrlQuery q(QString::fromUtf8(post));
+  const QString r = q.queryItemValue("r");
+  QByteArray body = R"({"Success":true})";
+  if (r == "login2")
+    body = q.queryItemValue("p") == "secret"
+        ? R"({"Success":true,"User":"Tester","DisplayName":"Tester","Token":"T","Score":1,"SoftcoreScore":42,"Messages":0,"Permissions":1,"AccountType":"Registered"})"
+        : R"({"Success":false,"Error":"Invalid User/Password combination. Please try again."})";
+  else if (r == "achievementsets")
+    body = R"({"Success":true,"GameId":9,"Title":"Nestest","ConsoleId":7,"ImageIconUrl":"http://s/i.png","RichPresenceGameId":9,"RichPresencePatch":"","Sets":[{"AchievementSetId":1,"GameId":9,"Title":null,"Type":"core","ImageIconUrl":"http://s/i.png","Achievements":[)"
+           R"({"ID":1,"Title":"One","Description":"d","Flags":3,"Points":5,"MemAddr":"0xH0011=1_0xH0011=2","Author":"A","BadgeName":"00001","Created":1,"Modified":1},)"
+           R"({"ID":2,"Title":"Two","Description":"d","Flags":3,"Points":5,"MemAddr":"0xH0011=1_0xH0011=2","Author":"A","BadgeName":"00002","Created":1,"Modified":1})"
+           R"(],"Leaderboards":[]}]})";
+  else if (r == "startsession")
+    body = R"({"Success":true,"Unlocks":[{"ID":2,"When":1700000000}],"HardcoreUnlocks":[],"ServerNow":1700000100})";
+  return body;
+}
+
 // The library page in the real window: empty state, a folder scanned, a game
 // played with Enter, back with Ctrl+L, play time and a snapshot recorded,
 // saves in the data folder, settings remembered, search and the game-only keys.
@@ -185,21 +207,7 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   Settings settings(data + "/settings.ini");
   Achievements achievements;  // with a fake server that accepts one password
   achievements.setTransport([](const QString&, const QByteArray& post, const QString&, Achievements::Done done) {
-    const QUrlQuery q(QString::fromUtf8(post));
-    const QString r = q.queryItemValue("r");
-    QByteArray body = R"({"Success":true})";
-    if (r == "login2")
-      body = q.queryItemValue("p") == "secret"
-          ? R"({"Success":true,"User":"Tester","DisplayName":"Tester","Token":"T","Score":1,"SoftcoreScore":42,"Messages":0,"Permissions":1,"AccountType":"Registered"})"
-          : R"({"Success":false,"Error":"Invalid User/Password combination. Please try again."})";
-    else if (r == "achievementsets")
-      body = R"({"Success":true,"GameId":9,"Title":"Nestest","ConsoleId":7,"ImageIconUrl":"http://s/i.png","RichPresenceGameId":9,"RichPresencePatch":"","Sets":[{"AchievementSetId":1,"GameId":9,"Title":null,"Type":"core","ImageIconUrl":"http://s/i.png","Achievements":[)"
-             R"({"ID":1,"Title":"One","Description":"d","Flags":3,"Points":5,"MemAddr":"0xH0011=1_0xH0011=2","Author":"A","BadgeName":"00001","Created":1,"Modified":1},)"
-             R"({"ID":2,"Title":"Two","Description":"d","Flags":3,"Points":5,"MemAddr":"0xH0011=1_0xH0011=2","Author":"A","BadgeName":"00002","Created":1,"Modified":1})"
-             R"(],"Leaderboards":[]}]})";
-    else if (r == "startsession")
-      body = R"({"Success":true,"Unlocks":[{"ID":2,"When":1700000000}],"HardcoreUnlocks":[],"ServerNow":1700000100})";
-    QMetaObject::invokeMethod(qApp, [done, body] { done(200, body); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(qApp, [done, body = fake_server(post)] { done(200, body); }, Qt::QueuedConnection);
   });
   backend.setAchievements(&achievements);
   ScreenshotModel screenshots(data);
@@ -290,6 +298,8 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   press(PadButton::South);
   CHECK(page->property("showsGame").toBool() && focus() == "playButton");
   press(PadButton::DpadRight);
+  CHECK(focus() == "raceButton");
+  QTest::keyClick(window, Qt::Key_Right);
   CHECK(focus() == "favoriteButton");
   press(PadButton::East);
   CHECK(!page->property("showsGame").toBool() && list->hasActiveFocus());
@@ -903,6 +913,297 @@ void library_ui(const CoreRegistry& registry, const char* rom) {
   CHECK(settings.intValue("window/width", 0) > 0);
 }
 
+// A race from a game's page to its results, then its run checked and watched.
+void race_ui(const CoreRegistry& registry, const char* rom) {
+  QTemporaryDir dir;
+  const QString data = dir.filePath("data"), games_dir = dir.filePath("NES games");
+  QDir().mkpath(games_dir);
+  std::filesystem::copy_file(rom, (games_dir + "/Nestest (World).nes").toStdString());
+  AudioOutput silent;
+  Backend::Options options;
+  options.data_dir = data.toStdString();
+  options.organized = true;
+  Backend backend(silent, registry, options);
+  Library library(registry, data);
+  CHECK(library.open());
+  GameListModel games(&library);
+  backend.setLibrary(&library);
+  Settings settings(data + "/settings.ini");
+  ScreenshotModel screenshots(data);
+  // Signed in to RetroAchievements; its answers can be held back.
+  Achievements achievements;
+  bool hold = false;
+  std::vector<std::function<void()>> held;
+  achievements.setTransport([&](const QString&, const QByteArray& post, const QString&, Achievements::Done done) {
+    QByteArray body = fake_server(post);
+    if (hold) body.replace("0xH0011", "0xHc011");  // (the Game Boy's work RAM)
+    auto answer = [done, body] { done(200, body); };
+    if (hold) held.push_back(answer);
+    else QMetaObject::invokeMethod(qApp, answer, Qt::QueuedConnection);
+  });
+  backend.setAchievements(&achievements);
+  achievements.login("Tester", "secret");
+  CHECK(QTest::qWaitFor([&] { return achievements.loggedIn(); }, 5'000));
+  QQmlApplicationEngine engine;
+  engine.addImportPath("qrc:/qt/qml");
+  engine.setInitialProperties({{"backend", QVariant::fromValue(&backend)}, {"library", QVariant::fromValue(&library)},
+                               {"games", QVariant::fromValue(&games)}, {"settings", QVariant::fromValue(&settings)},
+                               {"screenshots", QVariant::fromValue(&screenshots)}});
+  engine.load(QUrl("qrc:/qt/qml/Nukora/Main.qml"));
+  CHECK(!engine.rootObjects().isEmpty());
+  if (engine.rootObjects().isEmpty()) return;
+  auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+  CHECK(QTest::qWaitForWindowExposed(window));
+  library.addFolder(games_dir);
+  CHECK(QTest::qWaitFor([&] { return games.rowCount() == 1; }, 10'000));
+  const QString hash = games.data(games.index(0), games.roleNames().key("hash")).toString();
+  const QString game = games_dir + "/Nestest (World).nes";
+  Race& race = *backend.race();
+  race.setCountdownMs(40);
+  auto* view = window->findChild<EmulatorView*>();
+  auto* dialog = window->findChild<QObject*>("raceDialog");
+  auto* result = window->findChild<QObject*>("raceResult");
+  auto* panel = window->findChild<QQuickItem*>("racePanel");
+  auto* menu = window->findChild<QObject*>("pauseMenu");
+  CHECK(view && dialog && result && panel && menu && !panel->isVisible());
+  auto until = [](auto what) { return QTest::qWaitFor(what, 10'000); };
+
+  // The page, its button, the dialog; two parts, a name.
+  auto* library_page = window->findChild<QObject*>("libraryPage");
+  window->setProperty("page", "library");
+  QMetaObject::invokeMethod(library_page, "openGame", Q_ARG(QVariant, hash));
+  QTest::qWait(300);
+  auto* race_button = window->findChild<QQuickItem*>("raceButton");
+  CHECK(race_button && race_button->isVisible());
+  QMetaObject::invokeMethod(race_button, "clicked");
+  CHECK(until([&] { return dialog->property("opened").toBool(); }));
+  CHECK(QDir::fromNativeSeparators(dialog->property("game").toString()) == game && dialog->property("system").toString() == "nes");
+  auto type = [&](const char* text) { for (const char* c = text; *c; ++c) QTest::keyClick(window, *c); };
+  QMetaObject::invokeMethod(window->findChild<QObject*>("addPartButton"), "clicked");
+  QTest::qWait(60);
+  type("Menu");
+  QTest::keyClick(window, Qt::Key_Return);  // (another part)
+  QTest::qWait(60);
+  type("Boss");
+  window->findChild<QObject*>("runnerField")->setProperty("text", "Tester");
+  backend.setGbSuper(1);
+  QMetaObject::invokeMethod(window->findChild<QObject*>("startRaceButton"), "clicked");
+  CHECK(race.state() == Race::Countdown && backend.paused() && backend.session().racing() && race.count() == 3);
+  backend.setPaused(false);  // (nothing starts it early)
+  CHECK(backend.paused());
+  CHECK(until([&] { return race.state() == Race::Running; }));
+  CHECK(!backend.paused() && panel->isVisible() && view->x() + view->width() <= panel->x() + 1);
+  CHECK(until([&] { return view->hasActiveFocus(); }));
+  CHECK(settings.value("raceParts/" + hash).toStringList() == QStringList({"Menu", "Boss"}));
+  CHECK(settings.value("race/runner").toString() == "Tester");
+  settings.sync();
+  CHECK(Settings(data + "/settings.ini").value("raceParts/" + hash).toStringList() == QStringList({"Menu", "Boss"}));  // (in the file too)
+
+  // Locked: fast-forward, states. The controller shows what is pressed.
+  QTest::keyPress(window, Qt::Key_Tab);
+  CHECK(!backend.fastForward());
+  QTest::keyRelease(window, Qt::Key_Tab);
+  window->setProperty("showController", 1);
+  std::function<QObject*(QQuickItem*, const QString&)> below = [&](QQuickItem* item, const QString& name) -> QObject* {
+    for (QQuickItem* c : item->childItems()) {
+      if (c->objectName() == name) return c;
+      if (QObject* found = below(c, name)) return found;
+    }
+    return nullptr;
+  };
+  auto pad_part = [&](const char* name) { return below(window->findChild<QQuickItem*>("racePad"), QString::fromLatin1(name)); };
+  auto* key_a = pad_part("padEast");
+  auto* key_x = pad_part("padNorth");
+  CHECK(key_a && key_x && key_a->property("there").toBool() && !key_x->property("there").toBool() && !key_a->property("down").toBool());
+  QTest::keyPress(window, Qt::Key_X);
+  CHECK(until([&] { return key_a->property("down").toBool(); }));
+  QTest::qWait(60);
+  QTest::keyRelease(window, Qt::Key_X);
+  CHECK(until([&] { return !key_a->property("down").toBool(); }));
+  {  // it follows the player's mapping: A on the lower button now
+    const QString before = backend.bindingsText();
+    Bindings swapped = Bindings::defaults();
+    std::swap(swapped.buttons[size_t(Role::A)], swapped.buttons[size_t(Role::B)]);
+    backend.setBindings(swapped);
+    auto* key_b = pad_part("padSouth");
+    QTest::keyPress(window, Qt::Key_X);
+    CHECK(until([&] { return key_b->property("down").toBool(); }) && !key_a->property("down").toBool());
+    QTest::qWait(60);
+    QTest::keyRelease(window, Qt::Key_X);
+    CHECK(until([&] { return !key_b->property("down").toBool(); }));
+    backend.setBindingsText(before);
+    window->setProperty("showController", 2);  // (the other drawing)
+    key_a = pad_part("padEast");
+    CHECK(key_a && settings.intValue("view/controller", 0) == 2);
+  }
+
+  // Split, take it back, split; a pause is counted; the second part's end is the finish.
+  CHECK(race.parts().size() == 2 && race.parts()[0].toMap()["current"].toBool());
+  QTest::keyClick(window, Qt::Key_Space);
+  CHECK(race.parts()[0].toMap()["done"].toBool() && race.parts()[1].toMap()["current"].toBool());
+  QTest::keyClick(window, Qt::Key_F2);
+  CHECK(!race.parts()[0].toMap()["done"].toBool());
+  QTest::qWait(60);
+  backend.padEvent([] { Event e; e.type = Event::Type::PadDown; e.button = PadButton::RightStick; return e; }());
+  backend.padEvent([] { Event e; e.type = Event::Type::PadUp; e.button = PadButton::RightStick; return e; }());
+  CHECK(race.parts()[0].toMap()["done"].toBool());
+  QTest::keyClick(window, Qt::Key_P);
+  CHECK(backend.paused() && race.pauses() == 1);
+  QTest::keyClick(window, Qt::Key_Space);  // (nothing while paused)
+  CHECK(race.state() == Race::Running);
+  QTest::qWait(80);
+  QTest::keyClick(window, Qt::Key_P);
+  CHECK(!backend.paused());
+  QTest::qWait(100);
+  QTest::keyClick(window, Qt::Key_Space);
+  CHECK(race.state() == Race::Finished && backend.paused());
+  CHECK(until([&] { return result->property("opened").toBool(); }));
+  CHECK(race.result()["saved"].toBool() && race.result()["first"].toBool() && race.result()["pauses"].toInt() == 1);
+
+  // Not the finish after all; then it is.
+  QMetaObject::invokeMethod(window->findChild<QObject*>("carryOnButton"), "clicked");
+  CHECK(until([&] { return race.state() == Race::Running && view->hasActiveFocus(); }));
+  QTest::qWait(150);
+  QTest::keyClick(window, Qt::Key_F3);
+  CHECK(until([&] { return race.state() == Race::Finished && result->property("opened").toBool(); }));
+  CHECK(race.result()["first"].toBool() && race.result()["pauses"].toInt() == 2);
+  // Again: compared with the first; given up from the menu, nothing is kept.
+  QMetaObject::invokeMethod(window->findChild<QObject*>("raceAgainButton"), "clicked");
+  CHECK(until([&] { return race.state() == Race::Running && view->hasActiveFocus(); }));
+  CHECK(!race.parts()[1].toMap()["best"].toString().isEmpty() && race.runs(game, "nes").size() == 1);
+  QTest::keyClick(window, Qt::Key_L, Qt::ControlModifier);  // (asks through the menu)
+  CHECK(until([&] { return menu->property("opened").toBool(); }) && race.state() == Race::Running);
+  QMetaObject::invokeMethod(window->findChild<QObject*>("leaveEntry"), "clicked");
+  CHECK(until([&] { return !backend.hasGame(); }) && race.state() == Race::Idle && !panel->isVisible());
+  const QVariantList runs = race.runs(game, "nes");
+  CHECK(runs.size() == 1 && runs[0].toMap()["best"].toBool() && runs[0].toMap()["runner"].toString() == "Tester");
+
+  // The run checked, then watched: its splits and buttons.
+  const QUrl run = runs.isEmpty() ? QUrl() : runs[0].toMap()["url"].toUrl();
+  race.check(run, game);
+  CHECK(race.checking());
+  CHECK(until([&] { return !race.checking(); }));
+  CHECK(race.checkResult()["valid"].toBool() && race.checkResult()["parts"].toList().size() == 1);
+  for (const QString& p : race.checkResult()["problems"].toStringList()) std::printf("  %s\n", qPrintable(p));
+  race.check(QUrl::fromLocalFile(game), game);  // (not a run file)
+  CHECK(until([&] { return !race.checking(); }) && !race.checkResult()["valid"].toBool());
+  race.check(run, game);
+  race.cancelCheck();
+  CHECK(!race.checking());
+  CHECK(race.watch(run, game) && race.state() == Race::Watching && panel->isVisible());
+  bool pressed = false;
+  QObject::connect(&backend, &Backend::shownButtonsChanged, window, [&] { pressed |= (backend.shownButtons() >> 5) & 1; });
+  CHECK(until([&] { return race.state() == Race::Watched; }));
+  CHECK(pressed && race.result()["matched"].toBool());
+  CHECK(until([&] { return result->property("opened").toBool(); }));
+  QMetaObject::invokeMethod(window->findChild<QObject*>("raceDoneButton"), "clicked");
+  CHECK(until([&] { return !backend.hasGame(); }) && race.runs(game, "nes").size() == 1);
+
+  // The server's answers come during the countdown, when the console was just
+  // built anew and no frame has run: the achievements must read the new one's memory.
+  // (A Game Boy: a new one is built at every start.)
+  const QString tiny = games_dir + "/Tiny.gb";
+  {
+    QByteArray image(0x8000, '\0');
+    image[0x100] = 0x18, image[0x101] = char(0xFE);  // (a loop)
+    QFile file(tiny);
+    CHECK(file.open(QIODevice::WriteOnly) && file.write(image) == image.size());
+  }
+  hold = true;
+  race.setCountdownMs(900);
+  CHECK(race.start(tiny, {}, "") && race.state() == Race::Countdown);
+  for (int i = 0; i < 20 && race.state() == Race::Countdown; ++i) {
+    auto now = std::move(held);
+    held.clear();
+    for (const auto& answer : now) answer();
+    QTest::qWait(100);
+  }
+  hold = false;
+  CHECK(achievements.gameActive() && achievements.totalCount() == 2);
+  CHECK(until([&] { return race.state() == Race::Running && backend.session().movie_frame() > 5; }));
+  race.leave();
+  race.setCountdownMs(40);
+
+  // LiveSplit (a stand-in for its server): it follows the race.
+  QLocalServer server;
+  const QString pipe = QStringLiteral("nukora-livesplit-%1").arg(QCoreApplication::applicationPid());
+  CHECK(server.listen(pipe));
+  QByteArray told;
+  QObject::connect(&server, &QLocalServer::newConnection, &server, [&] {
+    QLocalSocket* s = server.nextPendingConnection();
+    QObject::connect(s, &QLocalSocket::readyRead, s, [&told, s] { told += s->readAll(); });
+  });
+  race.liveSplit()->setServer(pipe);
+  race.liveSplit()->setOn(true);
+  CHECK(settings.boolValue("race/liveSplit", false));
+  CHECK(until([&] { return race.liveSplit()->connected(); }));
+  // What it was told, without the running time.
+  auto commands = [&] {
+    QTest::qWait(60);
+    QStringList out;
+    for (const QByteArray& line : told.split('\n'))
+      if (!line.trimmed().isEmpty() && !line.startsWith("setgametime")) out << QString::fromLatin1(line.trimmed());
+    return out.join(' ');
+  };
+  CHECK(race.start(game, {"One", "Two", "Three"}, "") && until([&] { return race.state() == Race::Running && backend.session().movie_frame() > 2; }));
+  CHECK(commands() == "reset starttimer initgametime pausegametime switchto gametime");
+  told.clear();
+  race.split();
+  QTest::qWait(40);
+  race.undo();
+  QTest::qWait(40);
+  race.split();
+  QTest::qWait(40);
+  race.finish();  // (the second part left out)
+  CHECK(commands() == "split unsplit split skipsplit split");
+  const QByteArray last = "setgametime " + race.result()["time"].toString().toLatin1() + "\r\nskipsplit\r\nsplit\r\n";
+  CHECK(told.endsWith(last));
+  told.clear();
+  race.carryOn();
+  CHECK(until([&] { return told.contains("setgametime"); }) && commands() == "unsplit unsplit");
+  told.clear();
+  race.leave();
+  CHECK(commands() == "reset" && !backend.hasGame());
+  server.close();
+  for (auto* s : server.findChildren<QLocalSocket*>()) s->abort();
+  CHECK(until([&] { return !race.liveSplit()->connected(); }));
+  race.liveSplit()->setOn(false);
+  QString why;
+  CHECK(LiveSplit::segments("<?xml version=\"1.0\"?><Run version=\"1.7.0\"><GameName>G</GameName><Segments><Segment><Name>-A &amp; B</Name><Icon/></Segment>"
+                            "<Segment><Icon /><Name>{Group} C</Name><SplitTimes><SplitTime name=\"x\"/></SplitTimes></Segment></Segments></Run>", why) ==
+        QStringList({"A & B", "C"}));
+  CHECK(LiveSplit::segments("<html></html>", why).isEmpty() && !why.isEmpty());
+  CHECK(LiveSplit::segments("<Run><Segments><Segment><Name>A", why).isEmpty() && why.contains("damaged"));
+
+  // A menu opened during the countdown: it waits.
+  race.setCountdownMs(150);
+  CHECK(race.start(game, {}, ""));
+  QMetaObject::invokeMethod(menu, "open");
+  QTest::qWait(900);
+  CHECK(race.state() == Race::Countdown && race.waiting());
+  QMetaObject::invokeMethod(menu, "close");
+  CHECK(until([&] { return race.state() == Race::Running; }) && !race.waiting());
+  race.leave();
+  race.setCountdownMs(40);
+
+  // The countdown cancelled; a race with another game opened over it.
+  CHECK(race.start(game, {}, ""));
+  CHECK(until([&] { return view->hasActiveFocus(); }));
+  race.setCountdownMs(1000);
+  race.again();
+  QTest::keyClick(window, Qt::Key_Escape);
+  CHECK(until([&] { return race.state() == Race::Idle && !backend.hasGame(); }));
+  race.setCountdownMs(10);
+  CHECK(race.start(game, {}, "") && until([&] { return race.state() == Race::Running && backend.session().movie_frame() > 2; }));
+  race.split();
+  QTest::qWait(60);
+  race.split();
+  CHECK(race.parts().size() == 3 && !race.named());
+  CHECK(backend.openFile(game) && race.state() == Race::Idle && !backend.session().racing() && !backend.paused());
+  backend.closeGame();
+  CHECK(race.runs(game, "nes").size() == 1);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1082,5 +1383,6 @@ int main(int argc, char** argv) {
   CHECK(errors.count() == 1 && errors.first().first().toString().startsWith("Cannot open"));
   CHECK(backend.hasGame() && backend.gameName() == "game");
   library_ui(registry, argv[1]);
+  race_ui(registry, argv[1]);
   return test_exit_code("qt_shell_test");
 }

@@ -83,7 +83,7 @@ target_include_directories(test_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(test_core PUBLIC emu_common emu_warnings)
 
 # ---- frontend library: App, input mapping, pacing, screenshots. No SDL in here. ----
-add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/image_scale.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp frontend/movie.cpp)
+add_library(frontend_lib STATIC frontend/app.cpp frontend/session.cpp frontend/paths.cpp frontend/keys.cpp frontend/cheats.cpp frontend/png.cpp frontend/image_scale.cpp frontend/game_title.cpp frontend/input_map.cpp frontend/bmp.cpp frontend/cores.cpp frontend/emu_thread.cpp frontend/movie.cpp frontend/race.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(frontend_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(frontend_lib PUBLIC nes_core snes_core gb_core test_core emu_common emu_warnings Threads::Threads)

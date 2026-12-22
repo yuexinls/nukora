@@ -93,7 +93,11 @@ class Achievements : public QObject {
   void startGame(const QString& system_id, const QString& path, bool modded);
   void stopGame();
   void reset();  // the console was reset, or a state loaded
-  void idle();   // while paused: keeps the session alive
+  // While paused: keeps the session alive, and finishes loading a game whose
+  // answers came meanwhile, which reads the game's memory. So look() first: a
+  // console built anew while paused (a race waiting for its start) has it elsewhere.
+  void idle();
+  void look(Console& console);  // where the console's memory is now; between frames
   // Every emulated frame, on the emulation thread.
   void doFrame(Console& console);
 

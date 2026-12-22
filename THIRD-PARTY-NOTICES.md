@@ -35,5 +35,5 @@ the `licenses` folder, as their licences ask.
 
 ## Artwork
 
-The controller drawings on the Controls page are credited in the application
+The controller drawings on the Controls page and the gamepads of the controller display are credited in the application
 (Help > Credits), with the attribution their licences ask for.

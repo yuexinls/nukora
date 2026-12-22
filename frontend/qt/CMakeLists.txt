@@ -70,6 +70,8 @@ qt_add_qml_module(nukora_qt_ui
   OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/Nukora
   NO_CACHEGEN  # QML compiled at start-up (milliseconds): no generated C++ tripping our warning flags
   RESOURCES icons/nukora.png art/nes-controller.svg art/snes-controller.svg art/gameboy.svg
+            art/controllers/xbox-body.svg art/controllers/xbox-up.svg art/controllers/xbox-down.svg  # (tools/make_controllers.py)
+            art/controllers/playstation-body.svg art/controllers/playstation-up.svg art/controllers/playstation-down.svg
             art/consoles/nes.png art/consoles/snes.png art/consoles/gb.png
             art/consoles/gbc.png art/consoles/gba.png art/consoles/n64.png
             art/consoles/nes-small.png art/consoles/snes-small.png art/consoles/gb-small.png
@@ -78,8 +80,8 @@ qt_add_qml_module(nukora_qt_ui
   QML_FILES Main.qml TopBar.qml HomePage.qml LibraryPage.qml GameDetails.qml GameCover.qml GameMouse.qml GameMenu.qml
             Consoles.qml ConsoleArt.qml HintBar.qml PadGlyph.qml ScreenshotsPage.qml ScreenshotViewer.qml
             SettingsDialog.qml SettingRow.qml OptionList.qml ControllerMap.qml AchievementCard.qml CreditsDialog.qml CheatsDialog.qml
-            ModsDialog.qml AchievementsDialog.qml
-  SOURCES backend.h backend.cpp emulator_view.h emulator_view.cpp screen_effect.h screen_effect.cpp qt_keys.h
+            ModsDialog.qml AchievementsDialog.qml RaceDialog.qml RacePanel.qml RaceResult.qml ControllerView.qml
+  SOURCES backend.h backend.cpp race.h race.cpp livesplit.h livesplit.cpp emulator_view.h emulator_view.cpp screen_effect.h screen_effect.cpp qt_keys.h
           library.h library.cpp game_list_model.h game_list_model.cpp settings.h
           metadata.h metadata.cpp achievements.h achievements.cpp
           screenshots.h screenshots.cpp network.h network.cpp log_file.h log_file.cpp

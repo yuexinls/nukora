@@ -27,6 +27,7 @@ FocusScope {
     signal play(string path)
     signal optionsRequested(Item button)
     signal modsRequested()
+    signal raceRequested()
     signal achievementsRequested()
     signal screenshotRequested(var shot)
 
@@ -178,6 +179,13 @@ FocusScope {
                                 font.pixelSize: 16
                                 font.weight: Font.DemiBold
                                 onClicked: page.play(page.game.path)
+                            }
+                            Button {
+                                objectName: "raceButton"
+                                implicitHeight: 46
+                                icon.name: "flag"
+                                text: qsTr("Race")
+                                onClicked: page.raceRequested()
                             }
                             Button {
                                 objectName: "favoriteButton"

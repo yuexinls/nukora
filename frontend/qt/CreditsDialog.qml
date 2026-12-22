@@ -62,6 +62,11 @@ Dialog {
                   + "<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>. Wordmark removed."
         }
         Entry {
+            objectName: "gamepadCredit"
+            text: "Xbox and PlayStation gamepads: <a href=\"https://opengameart.org/content/8th-gen-console-vector-gamepad-collection\">8th Gen Console Vector Gamepad Collection</a> "
+                  + "by TheHoodieGuy02, via OpenGameArt, <a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0 1.0</a>. We changed the colors a little bit."
+        }
+        Entry {
             objectName: "consoleCredit"
             text: "Console photos: <a href=\"https://commons.wikimedia.org/wiki/User:Evan-Amos\">Evan-Amos</a>, via Wikimedia Commons, "
                   + "public domain. Nintendo's logos removed."

@@ -225,16 +225,16 @@ void Apu::clock_sweep() {
 // ---- output -----------------------------------------------------------------
 
 void Apu::mix() {
-  s32 left = 0, right = 0;
+  s32 left = 0, right = 0, raw_left = 0, raw_right = 0;
   if (power_) {
     // peak: the channel's current full level (its volume), for the clean output.
     auto add = [&](int ch, bool dac, int digital, bool playing, int peak) {
       if (!dac) return;
       // The DAC: 0-15 -> -15..15. Clean: centred on the channel's own level,
       // silent when not playing.
-      const int analog = !clean_ ? 2 * digital - 15 : playing ? 2 * digital - peak : 0;
-      if (nr51_ & (0x10 << ch)) left += analog;
-      if (nr51_ & (0x01 << ch)) right += analog;
+      const int analog = playing ? 2 * digital - peak : 0, raw = 2 * digital - 15;
+      if (nr51_ & (0x10 << ch)) left += analog, raw_left += raw;
+      if (nr51_ & (0x01 << ch)) right += analog, raw_right += raw;
     };
     int digital[4];
     for (int c = 0; c < 2; ++c) {
@@ -258,19 +258,28 @@ void Apu::mix() {
     pcm_[1] = u8(digital[2] | digital[3] << 4);
     left *= ((nr50_ >> 4) & 7) + 1;
     right *= (nr50_ & 7) + 1;
+    raw_left *= ((nr50_ >> 4) & 7) + 1;
+    raw_right *= (nr50_ & 7) + 1;
   }
   acc_l_ += left;
   acc_r_ += right;
+  raw_l_ += raw_left;
+  raw_r_ += raw_right;
   if (++acc_n_ < 8) return;
   // 8 M-cycles a sample; the console's output capacitor takes the DC away.
-  const float in_l = float(acc_l_) / 8.0f * 48.0f, in_r = float(acc_r_) / 8.0f * 48.0f;  // (4 channels at full volume: +-23040)
-  const float out_l = in_l - cap_l_, out_r = in_r - cap_r_;
-  cap_l_ = in_l - out_l * kCapacitorCharge;
-  cap_r_ = in_r - out_r * kCapacitorCharge;
+  auto filter = [](s32 acc, float& cap) {
+    const float in = float(acc) / 8.0f * 48.0f;  // (4 channels at full volume: +-23040)
+    const float out = in - cap;
+    cap = in - out * kCapacitorCharge;
+    return out;
+  };
+  float out_l = filter(acc_l_, cap_l_), out_r = filter(acc_r_, cap_r_);
+  if (!clean_) out_l = filter(raw_l_, raw_cap_l_), out_r = filter(raw_r_, raw_cap_r_);
   auto clamp = [](float v) { return s16(v > 32767.f ? 32767 : v < -32768.f ? -32768 : int(v)); };
   samples_.push_back(clamp(out_l));
   samples_.push_back(clamp(out_r));
   acc_l_ = acc_r_ = 0;
+  raw_l_ = raw_r_ = 0;
   acc_n_ = 0;
 }
 
@@ -480,6 +489,7 @@ void Apu::serialize(Archive& ar) {
   ar.io(acc_n_);
   ar.io(cap_l_);
   ar.io(cap_r_);
+  if (ar.loading()) raw_l_ = raw_r_ = 0;
   ar.require(fs_step_ < 8 && acc_n_ < 8 && std::abs(s64(acc_l_)) < 100000 && std::abs(s64(acc_r_)) < 100000);
   ar.require(std::isfinite(cap_l_) && std::isfinite(cap_r_) && std::abs(cap_l_) < 1e6f && std::abs(cap_r_) < 1e6f);
 }

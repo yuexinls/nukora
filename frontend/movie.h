@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/console.h"
 #include "common/types.h"
 
 namespace emu::frontend {
@@ -45,6 +46,20 @@ struct Movie {
   u64 created = 0;      // Unix time
   double frame_rate = 0;
 
+  // A race (frontend/race.h): a run under the race rules, with what its runner
+  // marked. The recording ends at the finish.
+  struct Race {
+    int rules = 0;  // the rules' version; 0: not a race
+    std::vector<std::pair<std::string, u64>> splits;  // (name, frames since power-on), in order; the finish not among them
+    u64 finish = 0;     // frames; 0: never finished
+    // As the runner's computer measured them (nothing in the replay can prove these):
+    u64 real_ms = 0;    // from the start to the finish on a clock
+    u64 paused_ms = 0;  // of which paused
+    u32 pauses = 0;
+  };
+  static constexpr size_t kMaxSplits = 200;
+  Race race;
+
   std::vector<std::pair<u64, u32>> checkpoints;  // (frame, state CRC)
   std::vector<s16> frames;                       // stride() values per frame
 
@@ -54,7 +69,9 @@ struct Movie {
   static std::string format_time(u64 frames, double frame_rate);
 
   std::vector<u8> serialize() const;
-  bool parse(const std::vector<u8>& file, std::string& error);
+  // Recordings come from other people: anything out of bounds is refused.
+  // `header_only`: without the frames (frame_count() is then 0).
+  bool parse(const std::vector<u8>& file, std::string& error, bool header_only = false);
 };
 
 }  // namespace emu::frontend

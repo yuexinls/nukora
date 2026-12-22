@@ -362,8 +362,7 @@ std::vector<Achievements::Region> Achievements::memoryMap(const QString& system_
   return out;
 }
 
-void Achievements::doFrame(Console& console) {
-  if (!frames_on_) return;
+void Achievements::look(Console& console) {
   const std::vector<MemoryRegion> now = console.memory_regions();
   std::vector<std::pair<const void*, size_t>> seen;
   seen.reserve(now.size());
@@ -377,6 +376,11 @@ void Achievements::doFrame(Console& console) {
     if (map != map_logged_) qInfo("achievements: memory for RetroAchievements:%s", qPrintable(map));
     map_logged_ = map;  // (a Game Boy game switching banks moves regions, not the map)
   }
+}
+
+void Achievements::doFrame(Console& console) {
+  if (!frames_on_) return;
+  look(console);
   rc_client_do_frame(client_);
 }
 

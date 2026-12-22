@@ -28,6 +28,7 @@ Popup {
     signal settingsRequested()
     signal fullscreenRequested()
     signal leaveRequested()
+    readonly property bool racing: backend.race.state !== Race.Idle
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -82,18 +83,19 @@ Popup {
                 elide: Text.ElideRight
             }
             Entry { id: resume; objectName: "resumeEntry"; focus: true; icon.name: "play"; text: qsTr("Resume"); keys: "Esc"; act: () => { menu.backend.paused = false } }
-            StateEntry { icon.name: "save"; text: qsTr("Save state"); act: () => menu.backend.saveState() }
-            StateEntry { icon.name: "download"; text: qsTr("Load state"); act: () => menu.backend.loadState() }
+            Entry { visible: menu.backend.race.state === Race.Running; icon.name: "flag"; text: qsTr("Start the race over"); act: () => menu.backend.race.again() }
+            StateEntry { visible: !menu.racing; icon.name: "save"; text: qsTr("Save state"); act: () => menu.backend.saveState() }
+            StateEntry { visible: !menu.racing; icon.name: "download"; text: qsTr("Load state"); act: () => menu.backend.loadState() }
             Entry { icon.name: "rotate-cw"; text: qsTr("Reset"); keys: "R"; act: () => menu.backend.reset() }
             Entry { icon.name: "camera"; text: qsTr("Screenshot"); keys: "F12"; act: () => menu.backend.screenshot() }
             MenuSeparator { Layout.fillWidth: true }
             Entry { visible: menu.hasAchievements; icon.name: "trophy"; text: qsTr("Achievements"); opens: true; act: () => menu.achievementsRequested() }
-            Entry { visible: menu.hasLibrary; icon.name: "wand-sparkles"; text: qsTr("Cheats"); opens: true; act: () => menu.cheatsRequested() }
-            Entry { visible: menu.hasLibrary; icon.name: "puzzle"; text: qsTr("Mods"); opens: true; act: () => menu.modsRequested() }
+            Entry { visible: menu.hasLibrary && !menu.racing; icon.name: "wand-sparkles"; text: qsTr("Cheats"); opens: true; act: () => menu.cheatsRequested() }
+            Entry { visible: menu.hasLibrary && !menu.racing; icon.name: "puzzle"; text: qsTr("Mods"); opens: true; act: () => menu.modsRequested() }
             Entry { icon.name: "settings"; text: qsTr("Settings"); keys: "Ctrl+,"; opens: true; act: () => menu.settingsRequested() }
             Entry { icon.name: menu.fullscreen ? "minimize" : "maximize"; text: menu.fullscreen ? qsTr("Leave fullscreen") : qsTr("Fullscreen"); keys: "F11"; act: () => menu.fullscreenRequested() }
             MenuSeparator { Layout.fillWidth: true }
-            Entry { objectName: "leaveEntry"; visible: menu.hasLibrary; icon.name: "library"; text: qsTr("Back to the library"); keys: "Ctrl+L"; act: () => menu.leaveRequested() }
+            Entry { objectName: "leaveEntry"; visible: menu.hasLibrary || menu.racing; icon.name: "library"; text: menu.backend.race.state === Race.Running ? qsTr("Give up the race") : qsTr("Back to the library"); keys: menu.racing ? "" : "Ctrl+L"; act: () => menu.leaveRequested() }
         }
     }
 }

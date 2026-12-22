@@ -15,6 +15,9 @@ namespace emu::frontend {
 
 namespace {
 
+// Four days at 60 frames a second, and 1 GB of input: a file asking for more is damaged.
+constexpr u64 kMaxFrames = u64(96) * 3600 * 60, kMaxValues = u64(1) << 29;
+
 constexpr char kMagic[8] = {'N', 'U', 'K', 'O', 'M', 'O', 'V', 'I'};
 
 void put16(std::vector<u8>& o, u16 v) {
@@ -72,6 +75,18 @@ std::vector<int> split_ints(const std::string& s) {
   return v;
 }
 
+// A value of the header: one line.
+std::string one_line(std::string s) {
+  for (char& c : s)
+    if (u8(c) < 0x20 || c == 0x7F) c = ' ';
+  if (s.size() > 200) {
+    s.resize(200);
+    while (!s.empty() && (u8(s.back()) & 0xC0) == 0x80) s.pop_back();  // (not half a UTF-8 character)
+    if (!s.empty() && u8(s.back()) >= 0xC0) s.pop_back();
+  }
+  return s;
+}
+
 }  // namespace
 
 size_t Movie::stride() const {
@@ -97,7 +112,7 @@ std::vector<u8> Movie::serialize() const {
   put16(o, kVersion);
   std::ostringstream h;
   h << "system=" << system_id << "\n";
-  h << "game=" << game_name << "\n";
+  h << "game=" << one_line(game_name) << "\n";
   char crc[16];
   std::snprintf(crc, sizeof crc, "%08X", image_crc);
   h << "image_crc32=" << crc << "\n";
@@ -106,12 +121,20 @@ std::vector<u8> Movie::serialize() const {
   for (const auto& [id, v] : core_options) h << "option." << id << "=" << v << "\n";
   h << "devices=" << join(devices) << "\n";
   h << "inputs=" << join(input_counts) << "\n";
-  h << "author=" << author << "\n";
+  h << "author=" << one_line(author) << "\n";
   h << "program=" << program << "\n";
   h << "created=" << created << "\n";
   char rate[32];
   std::snprintf(rate, sizeof rate, "%.6f", frame_rate);
   h << "frame_rate=" << rate << "\n";
+  if (race.rules > 0) {
+    h << "race=" << race.rules << "\n";
+    for (const auto& [name, frame] : race.splits) h << "race.split=" << frame << "," << one_line(name) << "\n";
+    h << "race.finish=" << race.finish << "\n";
+    h << "race.real_ms=" << race.real_ms << "\n";
+    h << "race.paused_ms=" << race.paused_ms << "\n";
+    h << "race.pauses=" << race.pauses << "\n";
+  }
   const std::string text = h.str();
   put32(o, u32(text.size()));
   o.insert(o.end(), text.begin(), text.end());
@@ -135,7 +158,7 @@ std::vector<u8> Movie::serialize() const {
   return o;
 }
 
-bool Movie::parse(const std::vector<u8>& file, std::string& error) {
+bool Movie::parse(const std::vector<u8>& file, std::string& error, bool header_only) {
   *this = Movie{};
   if (file.size() < 10 || std::memcmp(file.data(), kMagic, 8) != 0) {
     error = "not a Nukora input recording";
@@ -171,16 +194,28 @@ bool Movie::parse(const std::vector<u8>& file, std::string& error) {
       else if (k == "program") program = v;
       else if (k == "created") created = std::stoull(v);
       else if (k == "frame_rate") frame_rate = std::stod(v);
+      else if (k == "race") race.rules = std::stoi(v);
+      else if (k == "race.finish") race.finish = std::stoull(v);
+      else if (k == "race.real_ms") race.real_ms = std::stoull(v);
+      else if (k == "race.paused_ms") race.paused_ms = std::stoull(v);
+      else if (k == "race.pauses") race.pauses = u32(std::stoul(v));
+      else if (k == "race.split" && race.splits.size() < kMaxSplits) {
+        const size_t comma = v.find(',');
+        race.splits.emplace_back(comma == std::string::npos ? "" : one_line(v.substr(comma + 1)), std::stoull(v));
+      }
     }
   } catch (...) {
     error = "the recording's header is damaged";
     return false;
   }
-  for (int c : input_counts)
-    if (c < 0 || c > 64) {
-      error = "the recording's header is damaged";
-      return false;
-    }
+  bool sane = input_counts.size() <= 8 && devices.size() == input_counts.size() && std::isfinite(frame_rate) &&
+              frame_rate >= 0 && frame_rate < 1000;
+  for (int c : input_counts) sane = sane && c >= 0 && c <= InputState::kMax;
+  if (!sane) {
+    error = "the recording's header is damaged";
+    return false;
+  }
+  if (header_only) return true;
   const u32 nchk = r.get32();
   for (u32 i = 0; i < nchk && r.ok; ++i) {
     const u64 f = r.get64();
@@ -188,7 +223,7 @@ bool Movie::parse(const std::vector<u8>& file, std::string& error) {
   }
   const u64 n = r.get64();
   const size_t s = stride();
-  if (!r.ok || n > (u64(1) << 32)) {
+  if (!r.ok || n > kMaxFrames || n * s > kMaxValues) {
     error = "the recording is damaged";
     return false;
   }

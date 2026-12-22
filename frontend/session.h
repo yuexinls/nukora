@@ -5,6 +5,7 @@
 // You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #pragma once
+#include <array>
 #include <atomic>
 #include <functional>
 #include <mutex>
@@ -111,6 +112,8 @@ class Session {
 
   // Threaded: the worker runs the steps. Call upkeep() regularly from the
   // interface's loop (it writes battery saves every kSaveRamCheckFrames steps).
+  // Runs `fn` on the console between two frames (on the worker in threaded mode).
+  void between_frames(const std::function<void(Console&)>& fn) { on_core(fn); }
   bool threaded() const { return thread_ != nullptr; }
   bool take_frame(FrameCopy& out) { return thread_ && thread_->take_frame(out); }
   u64 steps() const { return thread_ ? thread_->steps() : 0; }
@@ -169,6 +172,19 @@ class Session {
   static constexpr s64 kMovieClock = 946728000;  // 2000-01-01 12:00:00
   bool record_movie(const std::string& path, const std::string& author = "");
   bool play_movie(const std::string& path);
+  // A race: a recording under the race rules (frontend/race.h): the game as its
+  // file is (no mods), what changes how a console behaves as it comes, no
+  // fast-forward. It waits, paused, at power-on: set_paused(false) starts it.
+  // finish_race() pauses it and writes the file (the race goes on if unpaused:
+  // a later finish replaces it); end_race() ends it, the file kept only if
+  // finished and `keep`. An unfinished race leaves nothing behind.
+  bool start_race(const std::string& path, const std::string& author = "");
+  bool racing() const { return racing_; }
+  bool finish_race(const Movie::Race& race);
+  void end_race(bool keep);
+  // The buttons a port's player holds as the console sees them (a replay's
+  // included): bit n is Role n. Any thread.
+  u32 shown_buttons(int port) const { return port >= 0 && port < kShownPorts ? shown_[static_cast<size_t>(port)].load() : 0; }
   void stop_movie();  // a recording is written; a replay stops (the game goes on)
   MovieMode movie_mode() const { return static_cast<MovieMode>(movie_mode_.load()); }
   u64 movie_frame() const { return movie_frame_; }    // frames recorded or replayed
@@ -184,6 +200,8 @@ class Session {
   // without a data folder), and the next free "<game>_001.nkr" there.
   std::string recordings_dir() const;
   std::string next_recording_path() const;
+  // Races, finished ones: <data>/races/<system>/ (beside the game without a data folder).
+  std::string races_dir(const std::string& game_path, const std::string& system) const;
 
   std::string state_path(int slot) const;
   std::string save_path(const std::string& ext) const;
@@ -196,6 +214,7 @@ class Session {
   struct MovieStart {  // a clean power-on, for a recording or a replay
     s64 clock = kMovieClock;
     bool replay = false;
+    bool race = false;  // (or the replay of one)
     Movie movie;  // a replay's (its options, devices and image are checked and applied)
   };
   bool load_game(const std::string& path, MovieStart* start);
@@ -203,6 +222,7 @@ class Session {
   void after_frame(Console& c);                                // on the worker, after each frame
   void finish_recording();                                     // on the worker (or with it stopped)
   static u32 state_crc(Console& c);
+  bool write_movie();
   void message(const std::string& m) {
     if (on_message) on_message(m);
   }
@@ -262,6 +282,10 @@ class Session {
   Movie movie_;
   std::string movie_path_;
   std::atomic<int> movie_mode_{0};
+  std::atomic<bool> racing_{false};
+  bool race_written_ = false;
+  static constexpr int kShownPorts = 4;
+  std::array<std::atomic<u32>, kShownPorts> shown_{};
   std::atomic<u64> movie_frame_{0};
   std::atomic<u64> movie_length_{0};
   std::atomic<u64> frames_run_{0};

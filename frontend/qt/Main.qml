@@ -33,6 +33,10 @@ ApplicationWindow {
     readonly property bool browsing: games !== null && library !== null && !backend.hasGame
     property string page: "home"  // "home" (the consoles), "library" or "screenshots"
     property bool showTimer: false  // the run's timer, top right (always shown while recording or replaying)
+    property int showController: 0  // what the player presses, on a gamepad: 0 no, 1 an Xbox one, 2 a PlayStation one
+    onShowControllerChanged: if (settings) settings.setValue("view/controller", showController)
+    readonly property bool racing: backend.race.state !== Race.Idle
+    readonly property bool raceRunning: backend.race.state === Race.Running
     onShowTimerChanged: if (settings) settings.setValue("view/timer", showTimer)
 
     width: games ? 1200 : 768
@@ -61,6 +65,8 @@ ApplicationWindow {
             view.tvEffect = settings.intValue("view/tvEffect", 0)
             view.lcdEffect = settings.intValue("view/lcdEffect", 0)
             window.showTimer = settings.boolValue("view/timer", false)
+            window.showController = settings.intValue("view/controller", settings.boolValue("view/controller", false) ? 1 : 0)
+            backend.race.liveSplit.on = settings.boolValue("race/liveSplit", false)
             if (games) {
                 games.sortKey = settings.intValue("library/sort", 0)
                 games.showHidden = settings.boolValue("library/showHidden", false)
@@ -94,6 +100,7 @@ ApplicationWindow {
         toastBox.opacity = 1
         toastTimer.restart()
     }
+    function openRace(path, hash, system, title) { raceDialog.show(path, hash, system, title) }
     function openAchievements(hash, title) {
         achievementsDialog.hash = hash
         achievementsDialog.gameTitle = title
@@ -128,7 +135,11 @@ ApplicationWindow {
         else if (page !== "home") showPage("home")
         else refocus()
     }
-    function leaveGame() { if (backend.hasGame && games !== null) backend.closeGame() }
+    function leaveGame() {
+        if (raceRunning) gameMenu.open()  // (not by a slip of the hand)
+        else if (racing) backend.race.leave()
+        else if (backend.hasGame && games !== null) backend.closeGame()
+    }
 
     // A checkable entry that follows `on` again after each click (a click
     // would otherwise break the `checked` binding).
@@ -150,15 +161,22 @@ ApplicationWindow {
     Shortcut { sequence: "F12"; enabled: backend.hasGame; onActivated: backend.screenshot() }
     Shortcut { sequence: "P"; enabled: backend.hasGame; onActivated: backend.paused = !backend.paused }
     Shortcut { sequence: "R"; enabled: backend.hasGame; onActivated: backend.reset() }
-    Shortcut { sequence: "F5"; enabled: backend.hasGame; onActivated: backend.saveState() }
-    Shortcut { sequence: "F8"; enabled: backend.hasGame; onActivated: backend.loadState() }
+    Shortcut { sequence: "F5"; enabled: backend.hasGame && !window.racing; onActivated: backend.saveState() }
+    Shortcut { sequence: "F8"; enabled: backend.hasGame && !window.racing; onActivated: backend.loadState() }
     Shortcut { sequence: "1"; enabled: backend.hasGame; onActivated: backend.slot = 1 }
     Shortcut { sequence: "2"; enabled: backend.hasGame; onActivated: backend.slot = 2 }
     Shortcut { sequence: "3"; enabled: backend.hasGame; onActivated: backend.slot = 3 }
     Shortcut { sequence: "4"; enabled: backend.hasGame; onActivated: backend.slot = 4 }
     Shortcut { sequence: "M"; enabled: backend.hasGame; onActivated: backend.muted = !backend.muted }
     Shortcut { sequence: "F11"; onActivated: window.toggleFullscreen() }
-    Shortcut { sequence: "Esc"; enabled: view.activeFocus && backend.hasGame; onActivated: gameMenu.open() }  // (elsewhere: UiNavigator)
+    Shortcut { sequence: "Esc"; enabled: view.activeFocus && backend.hasGame; onActivated: if (backend.race.state === Race.Countdown) backend.race.leave(); else gameMenu.open() }  // (elsewhere: UiNavigator)
+
+    // A race's own keys. (Space unless the game's controls use it.)
+    readonly property bool raceKeys: raceRunning && view.activeFocus
+    Shortcut { sequence: "Space"; autoRepeat: false; enabled: { backend.bindingsRevision; return window.raceKeys && backend.keyUnused("Space") } onActivated: backend.race.split() }
+    Shortcut { sequence: "F1"; autoRepeat: false; enabled: window.raceKeys; onActivated: backend.race.split() }
+    Shortcut { sequence: "F2"; autoRepeat: false; enabled: window.raceKeys; onActivated: backend.race.undo() }
+    Shortcut { sequence: "F3"; autoRepeat: false; enabled: window.raceKeys; onActivated: backend.race.finish() }
 
     // Without a mouse: arrow keys and gamepads everywhere but in the game.
     UiNavigator {
@@ -176,7 +194,7 @@ ApplicationWindow {
         onFavorite: if (free && window.browsing && window.page === "library") window.pageItem.toggleFavorite()
     }
     Binding { target: window.backend; property: "uiMode"; value: !(window.backend.hasGame && view.activeFocus) }
-    readonly property var openPopups: [settingsDialog, mainMenu, gameMenu, creditsDialog, aboutDialog, controlsDialog, foldersDialog,
+    readonly property var openPopups: [settingsDialog, raceDialog, raceResult, mainMenu, gameMenu, creditsDialog, aboutDialog, controlsDialog, foldersDialog,
                                          errorDialog, cheatsDialog, modsDialog, achievementsDialog, shotViewer, libraryMenu].filter(p => p.visible === true)
     readonly property int activePopups: openPopups.length
     readonly property var libraryMenu: libraryLoader.item ? libraryLoader.item.contextMenu : ({ visible: false })
@@ -190,7 +208,7 @@ ApplicationWindow {
         Menu {
             title: qsTr("File")
             MenuItem { text: qsTr("Open"); keys: "Ctrl+O"; onTriggered: openDialog.open() }
-            MenuItem { text: qsTr("Back to the library"); keys: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onTriggered: backend.closeGame() }
+            MenuItem { text: qsTr("Back to the library"); keys: "Ctrl+L"; enabled: backend.hasGame && window.games !== null; onTriggered: window.leaveGame() }
             MenuSeparator {}
             MenuItem { text: qsTr("Add a game folder"); enabled: window.library !== null; onTriggered: folderDialog.open() }
             MenuItem { text: qsTr("Game folders"); enabled: window.library !== null; onTriggered: foldersDialog.open() }
@@ -207,19 +225,20 @@ ApplicationWindow {
             MenuItem { text: qsTr("Reset"); keys: "R"; enabled: backend.hasGame; onTriggered: backend.reset() }
             MenuItem { text: qsTr("Fast-forward (hold)"); keys: "Tab"; enabled: false }
             MenuSeparator {}
-            MenuItem { text: qsTr("Save state"); keys: "F5"; enabled: backend.hasGame; onTriggered: backend.saveState() }
-            MenuItem { text: qsTr("Load state"); keys: "F8"; enabled: backend.hasGame; onTriggered: backend.loadState() }
+            MenuItem { text: qsTr("Save state"); keys: "F5"; enabled: backend.hasGame && !window.racing; onTriggered: backend.saveState() }
+            MenuItem { text: qsTr("Load state"); keys: "F8"; enabled: backend.hasGame && !window.racing; onTriggered: backend.loadState() }
             MenuSeparator {}
-            MenuItem { text: qsTr("Start a recording"); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: backend.recordMovie() }
-            MenuItem { text: qsTr("Play a recording"); enabled: backend.hasGame && backend.movieMode === 0; onTriggered: movieDialog.open() }
+            MenuItem { text: qsTr("Race"); enabled: backend.hasGame && !window.racing; onTriggered: window.openRace(backend.gamePath, backend.gameHash, backend.systemId, backend.gameName) }
+            MenuItem { text: qsTr("Start a recording"); enabled: backend.hasGame && backend.movieMode === 0 && !window.racing; onTriggered: backend.recordMovie() }
+            MenuItem { text: qsTr("Play a recording"); enabled: backend.hasGame && backend.movieMode === 0 && !window.racing; onTriggered: movieDialog.open() }
             MenuItem {
                 text: backend.movieMode === 2 ? qsTr("Stop the replay") : qsTr("Stop the recording")
-                enabled: backend.movieMode !== 0
+                enabled: backend.movieMode !== 0 && !window.racing
                 onTriggered: backend.stopMovie()
             }
             MenuSeparator {}
-            MenuItem { text: qsTr("Cheats"); enabled: backend.hasGame && window.library !== null; onTriggered: cheatsDialog.open() }
-            MenuItem { text: qsTr("Mods"); enabled: backend.hasGame && window.library !== null; onTriggered: window.openMods(backend.gameHash, backend.gameName) }
+            MenuItem { text: qsTr("Cheats"); enabled: backend.hasGame && !window.racing && window.library !== null; onTriggered: cheatsDialog.open() }
+            MenuItem { text: qsTr("Mods"); enabled: backend.hasGame && !window.racing && window.library !== null; onTriggered: window.openMods(backend.gameHash, backend.gameName) }
             MenuItem { text: qsTr("Achievements"); enabled: window.achievements !== null; onTriggered: achievementsDialog.open() }
             Menu {
                 title: qsTr("State slot")
@@ -247,6 +266,12 @@ ApplicationWindow {
             }
             CheckItem { text: qsTr("Mute"); keys: "M"; on: backend.muted; onChosen: backend.muted = !backend.muted }
             CheckItem { text: qsTr("Show the timer"); on: window.showTimer; onChosen: window.showTimer = !window.showTimer }
+            Menu {
+                title: qsTr("Show the controller")
+                CheckItem { text: qsTr("Off"); on: window.showController === 0; onChosen: window.showController = 0 }
+                CheckItem { text: qsTr("Xbox"); on: window.showController === 1; onChosen: window.showController = 1 }
+                CheckItem { text: qsTr("PlayStation"); on: window.showController === 2; onChosen: window.showController = 2 }
+            }
         }
         Menu {
             title: qsTr("Help")
@@ -262,6 +287,7 @@ ApplicationWindow {
         objectName: "view"
         anchors.fill: parent
         anchors.topMargin: topBar.visible ? topBar.height : 0
+        anchors.rightMargin: racePanel.visible ? racePanel.width : 0
         backend: window.backend
         focus: true
         visible: window.backend.hasGame || window.games === null
@@ -272,7 +298,7 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: 8
-            visible: window.backend.hasGame && (window.showTimer || window.backend.movieMode !== 0)
+            visible: window.backend.hasGame && !window.racing && (window.showTimer || window.backend.movieMode !== 0)
             width: timerRow.implicitWidth + 16
             height: timerRow.implicitHeight + 8
             radius: Theme.radiusInput
@@ -296,6 +322,32 @@ ApplicationWindow {
             }
         }
 
+        ControllerView {
+            objectName: "padView"
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 12
+            width: Math.max(140, Math.min(260, view.width * 0.24))
+            height: implicitHeight
+            visible: window.backend.hasGame && window.showController > 0 && !racePanel.visible
+            kind: window.showController
+            backend: window.backend
+        }
+
+        Column {  // the countdown
+            anchors.centerIn: parent
+            visible: window.backend.race.state === Race.Countdown
+            spacing: Theme.spaceS
+            Heading {
+                objectName: "countdown"
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: window.backend.race.count
+                font.pixelSize: 120
+                color: Theme.brandHighlight
+            }
+            Label { anchors.horizontalCenter: parent.horizontalCenter; text: window.backend.race.waiting ? qsTr("Waiting for you to come back") : qsTr("Esc to cancel"); color: Theme.textSecondary }
+        }
+
         Label {
             anchors.centerIn: parent
             visible: !window.backend.hasGame
@@ -303,6 +355,33 @@ ApplicationWindow {
             color: Theme.textSecondary
             font.pixelSize: Theme.title
             text: qsTr("Open a game with Ctrl+O,\nor drop one on this window.")
+        }
+    }
+
+    RacePanel {
+        id: racePanel
+        objectName: "racePanel"
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.topMargin: topBar.visible ? topBar.height : 0
+        anchors.bottom: parent.bottom
+        width: Math.max(180, Math.min(300, window.width * 0.28))
+        visible: window.racing && window.width >= 480
+        backend: window.backend
+        showController: window.showController
+    }
+    Binding { target: window.backend.race; property: "waiting"; value: window.activePopups > 0 }
+    Connections {
+        target: window.backend.race.liveSplit
+        function onOnChanged() { if (window.settings) window.settings.setValue("race/liveSplit", window.backend.race.liveSplit.on) }
+    }
+    Connections {
+        target: window.backend.race
+        function onStateChanged() {
+            const s = window.backend.race.state
+            if (s === Race.Finished || s === Race.Watched) { gameMenu.close(); raceResult.open() }
+            else if (raceResult.visible) raceResult.close()
+            if (s === Race.Countdown || s === Race.Running || s === Race.Watching) window.refocus()
         }
     }
 
@@ -351,6 +430,7 @@ ApplicationWindow {
             onAddFolderRequested: folderDialog.open()
             onManageFoldersRequested: foldersDialog.open()
             onModsRequested: (hash, title) => window.openMods(hash, title)
+            onRaceRequested: (path, hash, system, title) => window.openRace(path, hash, system, title)
             onAchievementsRequested: (hash, title) => window.openAchievements(hash, title)
             onScreenshotRequested: (shot) => shotViewer.show(shot)
         }
@@ -475,7 +555,11 @@ ApplicationWindow {
         function onMessage(text) {  // (not the pausing that the game's menu does itself)
             if (!(gameMenu.quiet && /^(Paused|Resumed|Slot \d)$/.test(text))) window.toast(text)
         }
-        function onMenuWanted() { if (view.activeFocus && window.backend.hasGame) gameMenu.open() }
+        function onMenuWanted() {
+            if (!view.activeFocus || !window.backend.hasGame) return
+            if (window.backend.race.state === Race.Countdown) window.backend.race.leave()
+            else gameMenu.open()
+        }
         function onError(text) { errorDialog.text = text; errorDialog.open() }
     }
 
@@ -501,6 +585,7 @@ ApplicationWindow {
         objectName: "settingsDialog"
         backend: window.backend
         view: view
+        shell: window
         metadata: window.metadata
         achievements: window.achievements
         anchors.centerIn: parent
@@ -648,11 +733,30 @@ ApplicationWindow {
                     qsTr("L, R (SNES)"), "Q, E", qsTr("Shoulder buttons"),
                     qsTr("Start"), qsTr("Enter"), qsTr("Start"),
                     qsTr("Select"), qsTr("Right Shift"), qsTr("Back"),
+                    qsTr("Race: next part"), "Space, F1", qsTr("Right stick click"),
+                    qsTr("Race: undo, finish"), "F2, F3", "",
                     qsTr("Game menu"), "Esc", qsTr("Guide, or both sticks pressed")
                 ]
                 Label { text: modelData; font.weight: index < 3 ? Font.DemiBold : Font.Normal; color: index % 3 === 0 || index < 3 ? Theme.text : Theme.textSecondary }
             }
         }
+    }
+
+    RaceDialog {
+        id: raceDialog
+        objectName: "raceDialog"
+        backend: window.backend
+        settings: window.settings
+        anchors.centerIn: parent
+        width: Math.min(window.width - 40, 640)
+        height: Math.min(window.height - 40, 700)
+        onClosed: window.refocus()
+    }
+    RaceResult {
+        id: raceResult
+        objectName: "raceResult"
+        backend: window.backend
+        anchors.centerIn: parent
     }
 
     ScreenshotViewer {
@@ -675,7 +779,7 @@ ApplicationWindow {
         onAchievementsRequested: achievementsDialog.open()
         onSettingsRequested: settingsDialog.open()
         onFullscreenRequested: window.toggleFullscreen()
-        onLeaveRequested: window.leaveGame()
+        onLeaveRequested: if (window.racing) window.backend.race.leave(false); else window.leaveGame()
     }
 
     CreditsDialog {

@@ -30,6 +30,7 @@ QtObject {
     readonly property color wine: "#68031C"             // decoration
     readonly property color brandInk: "#1C0F15"          // text on brand
     readonly property color danger: "#FF8A8A"
+    readonly property color ahead: "#8FD9A8"            // (a race: faster than the best run)
     readonly property color scrim: "#B80D0A0E"          // behind a dialog
 
     // A colour, invisible: what a control without a surface of its own fades from.

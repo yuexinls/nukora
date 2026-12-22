@@ -30,18 +30,21 @@
 #include "frontend/platform.h"
 #include "frontend/qt/pointer_refresh.h"
 #include "frontend/session.h"
+#include "frontend/qt/race.h"
 
 namespace emu::frontend {
 
 class SdlGamepads;
 class Library;
 class Achievements;
+class Race;
 
 // The Qt shell's link to the emulator: a threaded Session, the input mapper,
 // and SDL's gamepads, polled on a timer. QML sees properties and commands;
 // the EmulatorView takes the newest frame from here. Lives on the GUI thread.
 class Backend : public QObject {
   Q_OBJECT
+  friend class Race;
   QML_ELEMENT
   QML_UNCREATABLE("Created by main()")
   Q_PROPERTY(bool hasGame READ hasGame NOTIFY gameChanged)
@@ -58,6 +61,11 @@ class Backend : public QObject {
   Q_PROPERTY(int movieMode READ movieMode NOTIFY movieChanged)
   Q_PROPERTY(QString movieLength READ movieLength NOTIFY runTimeChanged)  // a replay's length ("3:00.000"); "" otherwise
   Q_PROPERTY(QUrl recordingsFolder READ recordingsFolder NOTIFY gameChanged)
+  Q_PROPERTY(emu::frontend::Race* race READ race CONSTANT)  // races (race.h)
+  // The buttons the first player holds as the console sees them: bit n is
+  // Role n (a replay's too), and the roles its controller has.
+  Q_PROPERTY(int shownButtons READ shownButtons NOTIFY shownButtonsChanged)
+  Q_PROPERTY(int shownRoles READ shownRoles NOTIFY gameChanged)
   // The run's timer: emulated time since the game was loaded (or the
   // recording or replay began), counted in frames, so lag frames count too.
   Q_PROPERTY(QString runTime READ runTime NOTIFY runTimeChanged)
@@ -141,6 +149,13 @@ class Backend : public QObject {
   void setSlot(int slot);
   double fps() const { return fps_; }
   int movieMode() const { return movie_mode_; }
+  Race* race() const { return race_; }
+  int shownButtons() const { return shown_buttons_; }
+  int shownRoles() const;
+  // Roles (bit n is Role n) as the gamepad buttons (bit n is PadButton n) that
+  // do them: the player's mapping, or the usual one while a run is watched.
+  Q_INVOKABLE int padPlaces(int roles) const;
+  Q_INVOKABLE int padButton(const QString& id) const;  // "South"; -1 if there is none
   QString runTime() const { return run_time_; }
   QString movieLength() const { return movie_length_; }
   QUrl recordingsFolder() const;
@@ -219,6 +234,8 @@ class Backend : public QObject {
   Q_INVOKABLE QString keysText(int role) const;     // "Up, W"; "" if none
   Q_INVOKABLE QString buttonsText(int role) const;  // "D-pad Up"
   Q_INVOKABLE QString buttonsShortText(int role) const;  // "D-pad ↑", "South"
+  // Whether no game control uses this key (races use Space then).
+  Q_INVOKABLE bool keyUnused(const QString& id) const;
   Q_INVOKABLE QString bindingsText() const;         // Bindings::to_text(), for the settings file
   Q_INVOKABLE void setBindingsText(const QString& text);
   Q_INVOKABLE void resetBindings();
@@ -276,6 +293,7 @@ class Backend : public QObject {
   void slotChanged();
   void fpsChanged();
   void movieChanged();
+  void shownButtonsChanged();
   void runTimeChanged();
   void frameReady();
   void renderWanted();  // display sync: keep the window refreshing
@@ -318,6 +336,9 @@ class Backend : public QObject {
   int slot_ = 1;
   double fps_ = 0;
   int movie_mode_ = 0;
+  int shown_buttons_ = 0;
+  const CoreRegistry& registry_;
+  Race* race_ = nullptr;  // (a child)
   QString run_time_, movie_length_;
   void updateMovie();  // (from poll)
   u64 fps_serial_ = 0;

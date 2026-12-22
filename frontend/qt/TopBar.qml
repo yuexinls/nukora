@@ -155,7 +155,7 @@ Rectangle {
             onClicked: bar.backend.paused = !bar.backend.paused
         }
         BarButton {
-            visible: bar.backend.hasGame && bar.roomy
+            visible: bar.backend.hasGame && bar.roomy && bar.backend.race.state === Race.Idle
             icon.name: "save"
             hint: qsTr("Save state in slot %1 (F5)").arg(bar.backend.slot)
             onClicked: bar.backend.saveState()

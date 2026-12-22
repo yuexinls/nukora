@@ -1,0 +1,15 @@
+<!-- Copyright (c) 2026 Nukora
+     This Source Code Form is subject to the terms of the
+     Mozilla Public License, v. 2.0.
+     If a copy of the MPL was not distributed with this file,
+     You can obtain one at https://mozilla.org/MPL/2.0/.
+     The controller display's body (ControllerView.qml draws the buttons): Nukora's own, after no maker's. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="640" height="400">
+  <defs>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2b2f"/><stop offset="1" stop-color="#121214"/></linearGradient>
+  </defs>
+  <path d="M94 32 H226 C262 32 287 52 297 92 C308 134 314 168 299 183 C285 197 264 185 248 165 C240 155 230 151 218 151 H102 C90 151 80 155 72 165 C56 185 35 197 21 183 C6 168 12 134 23 92 C33 52 58 32 94 32 Z" fill="url(#b)" stroke="#55555c" stroke-width="1.5"/>
+  <path d="M96 36 H224 C254 36 276 50 288 78" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="86" cy="86" r="35" fill="#0c0c0e" fill-opacity="0.65"/>
+  <circle cx="234" cy="86" r="35" fill="#0c0c0e" fill-opacity="0.65"/>
+</svg>

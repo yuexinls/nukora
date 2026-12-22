@@ -48,7 +48,7 @@ Session::Options session_options(const Backend::Options& o) {
 }  // namespace
 
 Backend::Backend(AudioOutput& audio, const CoreRegistry& registry, Options options, SdlGamepads* pads, QObject* parent)
-    : QObject(parent), session_(audio, registry, session_options(options)), pads_(pads),
+    : QObject(parent), session_(audio, registry, session_options(options)), pads_(pads), registry_(registry),
       snapshot_after_ms_(options.snapshot_after_ms), snapshot_on_close_ms_(options.snapshot_on_close_ms) {
   // The session may report from the emulation thread (a state saved between
   // frames): always hop to the GUI thread.
@@ -79,6 +79,7 @@ Backend::Backend(AudioOutput& audio, const CoreRegistry& registry, Options optio
   if (!all.isEmpty()) name_filters_.prepend("Games (" + all.join(' ') + ")");
   name_filters_ << "All files (*)";
 
+  race_ = new Race(*this);
   timer_.setTimerType(Qt::PreciseTimer);
   connect(&timer_, &QTimer::timeout, this, &Backend::poll);
   timer_.start(kPollMs);
@@ -88,6 +89,8 @@ Backend::~Backend() {
   endCapture();
   endPlay();
   timer_.stop();
+  delete race_;  // (while the session is there)
+  race_ = nullptr;
   if (window_) disconnect(window_, nullptr, this, nullptr);
 }
 
@@ -271,6 +274,7 @@ void Backend::setAchievements(Achievements* achievements) {
 }
 
 void Backend::reset() {
+  if (race_->holding()) return;
   session_.reset();
   if (achievements_ && hasGame()) achievements_->reset();
 }
@@ -321,13 +325,13 @@ QUrl Backend::recordingsFolder() const {
 }
 
 void Backend::recordMovie() {
-  if (!hasGame()) return;
+  if (!hasGame() || race_->state() != Race::Idle) return;
   if (session_.record_movie(session_.next_recording_path()) && achievements_) achievements_->reset();  // (a power-on)
   updateMovie();
 }
 
 void Backend::playMovie(const QUrl& file) {
-  if (!hasGame()) return;
+  if (!hasGame() || (race_->state() != Race::Idle && !race_->starting())) return;
   if (session_.play_movie(file.isLocalFile() ? file.toLocalFile().toStdString() : file.toString().toStdString()) &&
       achievements_)
     achievements_->reset();
@@ -335,6 +339,7 @@ void Backend::playMovie(const QUrl& file) {
 }
 
 void Backend::stopMovie() {
+  if (race_->state() != Race::Idle) return race_->leave();
   session_.stop_movie();
   updateMovie();
 }
@@ -529,6 +534,42 @@ QString Backend::buttonsShortText(int role) const {
   return names.join(", ");
 }
 
+bool Backend::keyUnused(const QString& id) const {
+  const Key k = key_from_id(id.toStdString());
+  for (const auto& keys : bindings().keys)
+    if (std::find(keys.begin(), keys.end(), k) != keys.end()) return false;
+  return true;
+}
+
+int Backend::padButton(const QString& id) const {
+  const PadButton b = pad_button_from_id(id.toStdString());
+  return b == PadButton::Unknown ? -1 : static_cast<int>(b);
+}
+
+int Backend::padPlaces(int roles) const {
+  static const Bindings usual = Bindings::defaults();
+  const Bindings& now = movie_mode_ == static_cast<int>(Session::MovieMode::Playing) ? usual : bindings();
+  int out = 0;
+  for (size_t r = 1; r < Bindings::kRoles; ++r) {
+    if (!((roles >> r) & 1)) continue;
+    for (const Bindings* b : {&now, &usual}) {  // (a role without a button: where it usually is)
+      const auto drawn = std::find_if(b->buttons[r].begin(), b->buttons[r].end(), [](PadButton p) { return p != PadButton::Guide; });
+      if (drawn == b->buttons[r].end()) continue;
+      out |= 1 << static_cast<int>(*drawn);
+      break;
+    }
+  }
+  return out;
+}
+
+int Backend::shownRoles() const {
+  int roles = 0;
+  if (hasGame() && !session_.devices().empty())
+    for (const InputDesc& in : session_.devices()[0].inputs)
+      if (!in.axis && !in.roles.empty()) roles |= 1 << static_cast<int>(in.roles[0]);
+  return roles;
+}
+
 QString Backend::bindingsText() const { return QString::fromStdString(bindings().to_text()); }
 
 void Backend::setBindings(const Bindings& b) {
@@ -634,6 +675,16 @@ void Backend::padEvent(const Event& e) {
         emit menuWanted();
         break;
       }
+      // In a race: the right stick's click splits (when no control of the game's uses it).
+      if (window_active_ && down && e.button == PadButton::RightStick && race_->running()) {
+        bool used = false;
+        for (const auto& b : bindings().buttons)
+          used |= &b != &bindings().buttons[static_cast<size_t>(Role::R3)] && std::find(b.begin(), b.end(), e.button) != b.end();
+        if (!used) {
+          race_->split();
+          break;
+        }
+      }
       if (window_active_) input_.pad(e.pad, e.button, down);
       break;
     }
@@ -709,7 +760,7 @@ void Backend::takeSnapshot() {
 }
 
 void Backend::setPaused(bool paused) {
-  if (paused == session_.paused() || !hasGame()) return;
+  if (paused == session_.paused() || !hasGame() || race_->holding()) return;
   session_.set_paused(paused);
   updateRunning();
   emit pausedChanged();
@@ -731,7 +782,7 @@ void Backend::setSlot(int slot) {
 }
 
 void Backend::setFastForward(bool on) {
-  if (on == session_.fast_forward()) return;
+  if (on == session_.fast_forward() || (on && race_->running())) return;
   session_.set_fast_forward(on);
   emit fastForwardChanged();
 }
@@ -751,6 +802,10 @@ void Backend::key(Key k, bool down) {
 
 void Backend::poll() {
   updateMovie();
+  if (const int held = static_cast<int>(session_.shown_buttons(0)); held != shown_buttons_) {
+    shown_buttons_ = held;
+    emit shownButtonsChanged();
+  }
   if (pads_) {
     pads_->poll(pad_events_);
     for (; !pad_events_.empty(); pad_events_.pop_front()) padEvent(pad_events_.front());
@@ -773,6 +828,7 @@ void Backend::poll() {
   if (!snapshot_taken_ && played_ms_ >= snapshot_after_ms_) takeSnapshot();
   if (achievements_ && session_.paused() && t - last_idle_ms_ >= 1000) {  // (running: the frames do this)
     last_idle_ms_ = t;
+    session_.between_frames([this](Console& c) { achievements_->look(c); });
     achievements_->idle();
   }
 

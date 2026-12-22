@@ -121,6 +121,11 @@ class Apu {
   s32 acc_l_ = 0, acc_r_ = 0;
   u8 acc_n_ = 0;
   float cap_l_ = 0, cap_r_ = 0;  // the high-pass filter's capacitors
+  // The same for the output as the hardware's, mixed only when that is chosen.
+  // The ones above always follow the clean output and are the ones saved, so
+  // the setting never changes a state (recordings compare states). Not saved.
+  s32 raw_l_ = 0, raw_r_ = 0;
+  float raw_cap_l_ = 0, raw_cap_r_ = 0;
   std::vector<s16> samples_;
 };
 

@@ -31,6 +31,7 @@ FocusScope {
     signal play(string path)
     signal addFolderRequested()
     signal manageFoldersRequested()
+    signal raceRequested(string path, string hash, string system, string title)
     signal modsRequested(string hash, string title)
     signal achievementsRequested(string hash, string title)
     signal screenshotRequested(var shot)
@@ -567,6 +568,7 @@ FocusScope {
                 onPlay: (path) => page.play(path)
                 onOptionsRequested: (button) => { page.menuGame = page.games.game(page.openHash); gameMenu.popup(button, 0, button.height + 4) }
                 onModsRequested: page.modsRequested(hash, game.title)
+                onRaceRequested: page.raceRequested(game.path, hash, game.system, game.title)
                 onAchievementsRequested: page.achievementsRequested(hash, game.title)
                 onScreenshotRequested: (shot) => page.screenshotRequested(shot)
             }
@@ -623,6 +625,7 @@ FocusScope {
             enabled: (page.menuGame.achTotal || 0) > 0
             onTriggered: page.achievementsRequested(page.menuGame.hash, page.menuGame.title)
         }
+        MenuItem { text: qsTr("Race"); onTriggered: page.raceRequested(page.menuGame.path, page.menuGame.hash, page.menuGame.system, page.menuGame.title) }
         MenuItem { text: qsTr("Mods"); onTriggered: page.modsRequested(page.menuGame.hash, page.menuGame.title) }
         MenuItem { text: qsTr("Show in folder"); onTriggered: Qt.openUrlExternally(page.library.folderUrl(page.menuGame.path)) }
     }

@@ -1,0 +1,28 @@
+<!-- Copyright (c) 2026 Nukora
+     This Source Code Form is subject to the terms of the
+     Mozilla Public License, v. 2.0.
+     If a copy of the MPL was not distributed with this file,
+     You can obtain one at https://mozilla.org/MPL/2.0/.
+     Made by tools/make_controllers.py from "8th Gen Console Vector Gamepad Collection" by TheHoodieGuy02 (CC0),
+     https://opengameart.org/content/8th-gen-console-vector-gamepad-collection -->
+<svg xmlns="http://www.w3.org/2000/svg" width="495" height="371" viewBox="285 525 1485 1115">
+<path d="M1209.5 573.5c152.119,-51.86 134.466,-33.154 287,22 28.5,12.5 44.326,37.262 56.146,60.955 -72.715,-15.652 -145.431,-31.303 -218.146,-46.955 -19.656,-3.415 -46.619,26.113 -71.781,47.527 -9.74,-23.509 -19.479,-47.018 -29.219,-70.527 -8,-4.333 -16,-8.667 -24,-13z" fill="#2B2B30" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<path d="M845.501 573.5c-152.12,-51.86 -134.467,-33.154 -287.001,22 -28.5,12.5 -44.325,37.262 -56.146,60.955 72.715,-15.652 145.431,-31.303 218.146,-46.955 19.657,-3.415 46.619,26.113 71.781,47.527 9.74,-23.509 19.48,-47.018 29.22,-70.527 8,-4.333 15.999,-8.667 24,-13z" fill="#2B2B30" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<circle cx="1210.5" cy="1125.5" r="106" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<circle cx="1210.5" cy="1125.5" r="76" fill="#2B2B30" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<circle cx="653.501" cy="837.5" r="106" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<circle cx="653.501" cy="837.5" r="76" fill="#2B2B30" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<polygon points="724.5,1146.5 802.5,1146.5 802.5,1224.5 866.5,1224.5 866.5,1146.5 944.5,1146.5 944.5,1082.5 866.5,1082.5 866.5,1004.5 802.5,1004.5 802.5,1082.5 724.5,1082.5 " fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<circle cx="923.5" cy="835.5" r="37" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<path d="M907.028 822.038l25 0 0 9.924 -17.057 0 0 7.076 -7.943 0 0 -17zm7.943 9.924l25.001 0 0 17 -25.001 0 0 -17z" fill="none" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<circle cx="1137.5" cy="837.5" r="37" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<path d="M1118 826.5l39 0m-39 22l39 0m-39 -11l39 0" fill="none" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<ellipse cx="1408.5" cy="940.5" rx="50" ry="49" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<path d="M1417.781 958.549l-18.601 0 -3.32 11.451 -13.774 0 19.03 -59 14.715 0 19.086 59 -13.775 0 -3.361 -11.451zm-15.559 -10.539l12.516 0 -6.154 -21.133 -0.249 0 -6.113 21.133z" fill="lime" fill-rule="nonzero"/>
+<ellipse cx="1512.5" cy="837.5" rx="50" ry="49" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<path d="M1489.708 867l0 -59 20.261 0c7.316,0 13.028,1.355 17.135,4.066 4.108,2.711 6.155,6.749 6.155,12.115 0,2.808 -0.65,5.297 -1.978,7.482 -1.327,2.185 -3.361,3.831 -6.127,4.938 3.458,0.788 6.017,2.365 7.663,4.73 1.645,2.365 2.475,5.089 2.475,8.173 0,5.768 -1.936,10.124 -5.795,13.07 -3.859,2.946 -9.404,4.426 -16.61,4.426l-23.179 0zm13.733 -25.393l0 14.854 9.446 0c2.918,0 5.103,-0.581 6.555,-1.729 1.467,-1.148 2.2,-2.918 2.2,-5.311 0,-2.572 -0.636,-4.522 -1.895,-5.836 -1.245,-1.314 -3.278,-1.978 -6.099,-1.978l-10.207 0zm0 -9.045l6.804 0c3.112,-0.055 5.436,-0.649 6.971,-1.797 1.549,-1.149 2.31,-2.822 2.31,-5.035 0,-2.503 -0.775,-4.329 -2.352,-5.477 -1.562,-1.148 -3.969,-1.715 -7.205,-1.715l-6.528 0 0 14.024z" fill="red" fill-rule="nonzero"/>
+<ellipse cx="1408.5" cy="738.5" rx="50" ry="49" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<polygon points="1407.463,734.766 1407.712,734.766 1419.454,709 1434.335,709 1414.268,747.254 1414.268,768 1400.617,768 1400.617,746.563 1380.964,709 1395.763,709 " fill="yellow" fill-rule="nonzero"/>
+<ellipse cx="1304.5" cy="837.5" rx="50" ry="49" fill="#0A0A0C" stroke="#A5A5AE" stroke-width="6" fill-rule="evenodd"/>
+<polygon points="1304.189,827.902 1313.926,808 1329.72,808 1312.819,837.251 1331.02,867 1314.41,867 1304.355,846.697 1294.314,867 1278.506,867 1295.85,837.251 1278.949,808 1294.633,808 " fill="#6699FF" fill-rule="nonzero"/>
+</svg>

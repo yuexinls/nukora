@@ -226,6 +226,8 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
   }
   if (movie_mode() == MovieMode::Recording) finish_recording();  // (a recording in progress is kept)
   movie_mode_ = 0;
+  racing_ = false;
+  for (auto& s : shown_) s = 0;
   struct Restart {
     Session& s;
     bool on;
@@ -243,8 +245,10 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
   const std::string file_name = Session::file_name(path);
 
   // Soft patch beside the game: <stem>.bps or <stem>.ips.
+  const bool race = start && start->race;  // (the file as it is)
   std::string patched_with;
   for (const char* ext : {".bps", ".ips"}) {
+    if (race) break;
     const std::string patch_path = utf8_string(utf8_path(path).replace_extension(ext));
     std::vector<u8> patch;
     if (!read_file(patch_path, patch)) continue;
@@ -256,7 +260,7 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
     patched_with = Session::file_name(patch_path);
     break;
   }
-  for (const std::string& mod : load_patches_) {  // mods, in order
+  for (const std::string& mod : race ? std::vector<std::string>{} : load_patches_) {  // mods, in order
     std::vector<u8> patch;
     std::string err;
     if (!read_file(mod, patch)) {
@@ -295,6 +299,11 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
   apply_core_options(*target);
   if (start) {
     target->set_clock_time(start->clock);
+    if (race && !start->replay && registry_) {  // what changes the game: as a new console has it
+      if (const auto plain = registry_->detect(data.data(), data.size(), file_name, err)->create())
+        for (const OptionDesc& o : plain->options())
+          if (o.needs_reload) target->set_option(o.id, o.value);
+    }
     if (start->replay && registry_) {  // (an option the recording does not know, made before it existed: as a new console has it)
       if (const auto plain = registry_->detect(data.data(), data.size(), file_name, err)->create())
         for (const OptionDesc& o : plain->options()) target->set_option(o.id, o.value);
@@ -319,7 +328,8 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
   game_path_ = path;
   image_crc_ = image_crc;
   image_size_ = data.size();
-  paused_ = false;
+  paused_ = race && !start->replay;  // (a race waits for its start)
+  if (race) fast_forward_ = false;
   if (start && start->replay)  // the recording's controllers
     for (size_t p = 0; p < start->movie.devices.size(); ++p) console_->plug(static_cast<int>(p), start->movie.devices[p]);
   devices_.clear();
@@ -370,6 +380,8 @@ bool Session::load_game(const std::string& path, MovieStart* start) {
     movie_.frame_rate = console_->frame_rate();
     movie_length_ = 0;
     movie_mode_ = static_cast<int>(MovieMode::Recording);
+    race_written_ = false;
+    racing_ = race;
   }
   return true;
 }
@@ -398,6 +410,47 @@ bool Session::record_movie(const std::string& path, const std::string& author) {
   return true;
 }
 
+bool Session::start_race(const std::string& path, const std::string& author) {
+  if (!has_game()) {
+    message("No game loaded");
+    return false;
+  }
+  MovieStart start;
+  start.race = true;
+  const std::string game = game_path_;
+  if (!load_game(game, &start)) return false;
+  on_core([this, path, author](Console&) {
+    movie_path_ = path;
+    movie_.author = author;
+  });
+  return true;
+}
+
+bool Session::finish_race(const Movie::Race& race) {
+  if (!racing_) return false;
+  set_paused(true);
+  bool ok = false;
+  on_core([&](Console&) {
+    movie_.race = race;
+    movie_.race.finish = movie_.frame_count();
+    ok = write_movie();
+    race_written_ = ok;
+  });
+  return ok;
+}
+
+void Session::end_race(bool keep) {
+  if (!racing_) return;
+  on_core([this, keep](Console&) {
+    movie_mode_ = 0;
+    racing_ = false;
+    if (race_written_ && !keep) {
+      std::error_code ec;
+      fs::remove(utf8_path(movie_path_), ec);
+    }
+  });
+}
+
 bool Session::play_movie(const std::string& path) {
   if (!has_game()) {
     message("Load the recording's game first");
@@ -420,6 +473,7 @@ bool Session::play_movie(const std::string& path) {
     return false;
   }
   start.clock = start.movie.clock_time;
+  start.race = start.movie.race.rules > 0;
   const u64 frames = start.movie.frame_count();
   const double rate = start.movie.frame_rate;
   const std::string game = game_path_;
@@ -445,15 +499,18 @@ std::string Session::movie_result() const {
 void Session::finish_recording() {
   if (movie_mode() != MovieMode::Recording) return;
   movie_mode_ = 0;
-  if (!console_) return;
+  if (racing_.exchange(false)) return;  // (written when it finished)
+  if (!console_ || movie_path_.empty() || !write_movie()) return;
+  const u64 n = movie_.frame_count();
+  message("Recording saved: " + Movie::format_time(n, movie_.frame_rate) + " (" + std::to_string(n) + " frames)");
+}
+
+bool Session::write_movie() {
   const u64 n = movie_.frame_count();
   if (movie_.checkpoints.empty() || movie_.checkpoints.back().first != n) movie_.checkpoints.emplace_back(n, state_crc(*console_));
-  if (movie_path_.empty()) return;
-  if (!write_file_safely(movie_path_, movie_.serialize())) {
-    error("Cannot write the recording '" + Session::file_name(movie_path_) + "'.");
-    return;
-  }
-  message("Recording saved: " + Movie::format_time(n, movie_.frame_rate) + " (" + std::to_string(n) + " frames)");
+  if (write_file_safely(movie_path_, movie_.serialize())) return true;
+  error("Cannot write the recording '" + Session::file_name(movie_path_) + "'.");
+  return false;
 }
 
 void Session::frame_input(Console& c, std::vector<InputState>& in) {
@@ -478,6 +535,15 @@ void Session::frame_input(Console& c, std::vector<InputState>& in) {
       for (int i = 0; i < movie_.input_counts[p]; ++i) st.values[static_cast<size_t>(i)] = row[k++];
       if (p < in.size()) in[p] = st;
     }
+  }
+  for (size_t p = 0; p < shown_.size(); ++p) {
+    u32 held = 0;
+    if (p < in.size() && p < devices_.size())
+      for (size_t i = 0; i < devices_[p].inputs.size() && i < in[p].values.size(); ++i) {
+        const InputDesc& d = devices_[p].inputs[i];
+        if (!d.axis && !d.roles.empty() && in[p].values[i]) held |= 1u << static_cast<int>(d.roles[0]);
+      }
+    shown_[p] = held;
   }
 }
 
@@ -637,6 +703,11 @@ std::string Session::next_recording_path() const {
   return path;
 }
 
+std::string Session::races_dir(const std::string& game_path, const std::string& system) const {
+  if (options_.data_dir.empty()) return utf8_string(utf8_path(game_path).parent_path());
+  return utf8_string(utf8_path(options_.data_dir) / "races" / utf8_path(system));
+}
+
 std::string Session::save_path(const std::string& ext) const { return data_path("saves", game_name() + "." + ext); }
 
 std::string Session::state_path(int slot) const {
@@ -684,6 +755,7 @@ void Session::set_paused(bool paused) {
 }
 
 void Session::set_fast_forward(bool on) {
+  if (on && racing_) return;
   fast_forward_ = on;
   if (thread_) thread_->set_frames_per_step(on ? kFastForwardFactor : 1);
 }

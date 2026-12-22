@@ -48,8 +48,9 @@ audible, and MSVC, must be confirmed on the user's machine.
 | 33. Around the Game Boy core | done here: RetroAchievements memory maps for "gb"/"gbc", Game Genie and GameShark codes, box art for dual-mode games filed under Game Boy, the controls page's Game Boy, recordings checked on Pokemon Crystal, core_bench. See "Game Boy: around the core (M33)". User-verified on Windows ("works really well") |
 | 34. Compatibility and v0.6.0 | the user on Windows: Link's Awakening, DX, Oracle of Ages, Pokemon Red and Crystal, "nothing looks wrong". Done here: realistic LCD ghosting, PCM12/34 fixed, square/noise start delays, gb_fuzz_test, save-state checksums, release files. See "Game Boy: compatibility (M34)". **v0.6.0-alpha prepared, to be tagged by the user** |
 | 35. The visual overhaul (v0.7.0) | the user on Windows: "deeply satisfied with the overall design". Reported and fixed here: the achievements window without a game, gamepads lost after a menu entry opened a dialog, the stuttering mouse pointer (confirmed smooth: variable refresh rate), hover colours in the bar, drop-downs and the mods window with a gamepad. The user gave the console pictures. See "The interface (M35)" |
-| 36. The Super Game Boy (gb/core/sgb.*, icd2.*, super_game_boy.*) | done here, not yet tried by the user: Nukora's own version (packets, palettes, attributes, borders, masks, 4 players, both clocks; mooneye's and SameSuite's SGB tests on each model), and the real one: both programs, from the user's dumps, on the SNES core with the Game Boy behind its chip (start, sounds, menu, built-in borders and palettes, SOUND, DATA_SND + JUMP). See "Super Game Boy (M36)" |
-| 37. Screen effects (frontend/qt/screen_effect.*, shaders/) | done here (OpenGL, Qt 6.4 and 6.12.1), not yet seen on Direct3D: a TV and a handheld look, each off, light, standard or strong. See "Screen effects (M37)" |
+| 36. The Super Game Boy (gb/core/sgb.*, icd2.*, super_game_boy.*) | done; the user on Windows: "works really well". Nukora's own version (packets, palettes, attributes, borders, masks, 4 players, both clocks; mooneye's and SameSuite's SGB tests on each model), and the real one: both programs, from the user's dumps, on the SNES core with the Game Boy behind its chip (start, sounds, menu, built-in borders and palettes, SOUND, DATA_SND + JUMP). See "Super Game Boy (M36)" |
+| 37. Screen effects (frontend/qt/screen_effect.*, shaders/) | done here (OpenGL, Qt 6.4 and 6.12.1), seen by the user on Windows: a TV and a handheld look, each off, light, standard or strong. See "Screen effects (M37)" |
+| 38. Race mode and the controller display (frontend/race.*, frontend/qt/race.*, Race*.qml, ControllerView.qml) | done here, not yet tried by the user. See "Race mode (M38)" |
 | 27. ST010/ST011 (snes/core/upd7725: the uPD96050) | done in the sandbox with the user's st010.rom/st011.rom (52 KiB each; sha1 6472828403de... / fecbae2cec76..., in snes/tests/firmware here, never zipped): ST010's multiply command runs on the real firmware, ST011 reaches its command loop; snes_st01x_test. Not yet run on F1 ROC II or Morita Shougi. ST018 (ARM, one game): left out until someone asks |
 | 26. CX4 (snes/core/cx4) | the user: Mega Man X2 and X3 "work really nicely", no graphical bugs or wrong 3D. Here: runs Mega Man X2 (the user's ROM, in snes/tests/roms/games here, never zipped): its boot self-test, the intro, the title's 3D wireframe X, the intro stage and its boss; snes_game_mega_man_x2 (when the ROM and cx4.rom are there) and snes_cx4_test. The first version (written from memory) failed the game's "IMMEDIATE REGISTER" test: HALT and the compare opcodes were misplaced; then checked line by line against bsnes' HG51B and hitachidsp sources (read as documentation) |
 | 25. OBC-1 (snes/core/obc1) | the user: Metal Combat "ran well" (a stagger in one transition: maybe the game). Done: its 8 KiB RAM at $6000, sprite ports, packed high bits; snes_obc1_test |
@@ -1205,6 +1206,47 @@ SNES Game Genie, speed.
 - (Fixed on the way: a rare crash of Qt 6.4's Shape item with the software renderer; ControllerMap's lines are rectangles now.)
 - To look at them in the sandbox: Xvfb and OpenGL (llvmpipe), QQuickWindow::setGraphicsApi(OpenGL), grabWindow().
 
+## Race mode (M38)
+Agreed with the user on 2026-12-22: one player at a time. Live races against other people: not for
+now (his choice). A "ghost" (the best run in a small window) was proposed for later; not answered.
+- **A race is a recording under rules** (frontend/race.h, kRaceRules 1): the game's file without mods, a
+  clean power-on, every option with `needs_reload` as a new console has it (so no Super Game Boy or
+  boot ROM), no states, cheats or fast-forward. Options that only change the picture or sound stay free.
+  A new option that changes a game MUST be `needs_reload`, or races are no longer fair.
+- **That needs states free of picture and sound settings**: the Game Boy's "hardware clicks" changed the
+  output filter kept in the state, so recordings where it was switched on the way did not replay. The
+  state now always follows the clean output (Apu::mix); movie_test switches every such option during a run.
+- **The file** is a .nkr with race.* header lines (rules, splits, finish, real time, pauses): older
+  versions replay it as a plain recording. It ends at the finish. In <data>/races/<system>/. The best run
+  and its splits are read from the files; there is no other record.
+- **Session**: start_race() waits paused at power-on, finish_race() pauses and writes, may go on and be
+  written again ("That wasn't the finish"); unfinished races leave nothing.
+- **check_race()** replays a run on its own console, off the interface thread, and says why it is not
+  valid. It cannot prove that a person played, nor where a game ends; the interface says so. The real time
+  and pauses are the runner's computer's word. Checking needs the same Nukora version if a core changed.
+- Runs come from strangers: Movie::parse bounds everything (it trusted input counts beyond
+  InputState::kMax and any length before); movie_test feeds it damaged files.
+- **Interface**: Backend.race (countdown, parts, results, watch, check). Splits: Space (unless a control
+  uses it), F1, or the right stick's click; F2 undo; F3 finish. With named parts the last split is the finish.
+  Ctrl+L and the back arrow open the menu during a race instead of leaving.
+- **The controller display** (View > Show the controller) shows what the console sees, by Role, so it also shows a
+  watched run's buttons. First player only.
+- **LiveSplit** (frontend/qt/livesplit.*, race/liveSplit, off by default): the runner's own LiveSplit is told
+  what the race does, over its named pipe (Windows) or its TCP server (127.0.0.1:16834), tried in turn every 2 s.
+  Its game time is held (pausegametime) and set from our frames. Left-out parts are skipsplit. Tested against a
+  stand-in only. Not built in: livesplit-core is Rust, and only replaces the timer.
+- **Crash found by the user in the countdown** (fixed): signed in to RetroAchievements, the game's load can finish
+  in rc_client_idle() while paused, which reads memory; the race had just rebuilt the console, and
+  the regions were the old one's. Achievements::look() now runs before idle(). Rule: whoever reads a
+  console's memory outside doFrame looks up its regions first.
+- The countdown waits while a menu or dialog is open.
+- **The controller's drawings** (Xbox or PlayStation, view/controller 1 or 2): from TheHoodieGuy02's "8th Gen Console
+  Vector Gamepad Collection" (OpenGameArt, CC0, no logos), recoloured by tools/make_controllers.py into three
+  pictures each (body, buttons, buttons pressed); ControllerView clips each button's piece out of them.
+  GamepadViewer's art states no licence, so it was not used. A press lights the button of the player's own
+  mapping (Backend::padPlaces); a watched run uses the default mapping.
+- Game time counts frames x the console's rate; with display sync the game may run up to about 0.5% off real time.
+
 ## Roadmap to 1.0 (agreed with the user, 2026-12-17)
 - v0.5.0 SNES: the remaining chips SPC7110, CX4, OBC-1, ST010/ST011 (ST018,
   the ARM one, optional); S-RTC, Satellaview, Sufami Turbo and the rest only
@@ -1787,8 +1829,7 @@ replay-safe in every milestone.
   and the achievements kept reading the old one's freed memory: false unlocks,
   and likely the 40 fps drop then. `Achievements::doFrame` now compares the
   console's memory regions every frame and follows them.
-- Not yet: race mode (v0.7.0, with its UI), the ROM-hash/version checks a
-  contest would want beyond the CRC, a recording's own name/author UI.
+- Race mode came in M38, below.
 
 ## SNES: the picture and the frontend (M18: snes/core/ppu_render.cpp, snes_console.*)
 - Scanline renderer with catch-up. Ppu::catch_up() draws the current line up
